@@ -33,6 +33,7 @@ import com.example.trip_sheet_backend.common.services.BaseServiceImp;
 import com.example.trip_sheet_backend.common.services.UniqueCodeGeneratorService;
 import com.example.trip_sheet_backend.dtos.TripDtos.TripAllotRequestDTO;
 import com.example.trip_sheet_backend.dtos.TripDtos.TripArrivedRequestDTO;
+import com.example.trip_sheet_backend.dtos.TripDtos.TripCountResponseDto;
 import com.example.trip_sheet_backend.dtos.TripDtos.TripDispatchRequestDTO;
 import com.example.trip_sheet_backend.dtos.TripDtos.TripPassengerCustomFieldValueRequestDTO;
 import com.example.trip_sheet_backend.dtos.TripDtos.TripCreateRequestDTO;
@@ -703,7 +704,8 @@ public Trip assignTripToPartnerVendor(
     history.setCreatedBy(updatedBy.toString());
     history.setUpdatedBy(updatedBy.toString());
   }
-  vendorDelegationHistoryRepository.save(history);
+  VendorDelegationHistory savedHistory = vendorDelegationHistoryRepository.save(history);
+  tripBillingService.createDelegationFinancialSnapshot(savedTrip, savedHistory);
   tripRealtimePublisher.publishUpdated(savedTrip);
 
   return savedTrip;
@@ -2783,4 +2785,17 @@ private void syncCurrentDelegationStatus(Trip trip) {
       });
 }
 
+@Override
+public TripCountResponseDto getTripCounts(UUID tenantId, Long startDate, Long endDate) {
+  if (tenantId == null || startDate == null || endDate == null || startDate > endDate) {
+    throw new IllegalArgumentException("tenantId and a valid startDate/endDate range are required");
+  }
+
+  long totalTrips = repository.countByTenant_IdAndStartDateBetweenAndIsDeletedFalse(
+      tenantId, startDate, endDate);
+  long completedTrips = repository.countByTenant_IdAndStartDateBetweenAndIsDeletedFalseAndTripStatus(
+      tenantId, startDate, endDate, Trip.TripStatus.COMPLETED);
+
+  return new TripCountResponseDto(totalTrips, completedTrips, tenantId, startDate, endDate);
+}
 }

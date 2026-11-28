@@ -48,6 +48,12 @@ public class TripCompletionWorkflowService {
     }
 
     try {
+      tripBillingService.finalizeDelegationFinancialSnapshots(tripId);
+    } catch (Exception ex) {
+      log.error("Failed to finalize delegation financial snapshots for trip {}", tripId, ex);
+    }
+
+    try {
       tripFeedbackService.sendFeedbackRequestsForTrip(tripId);
     } catch (Exception ex) {
       log.error("Failed to send feedback requests for completed trip {}", tripId, ex);

@@ -22,6 +22,7 @@ import com.example.trip_sheet_backend.repositories.TenantRepository;
 import com.example.trip_sheet_backend.repositories.TripPassengerCustomFieldValueRepository;
 import com.example.trip_sheet_backend.repositories.TripSummaryRepository;
 import com.example.trip_sheet_backend.repositories.VendorOrganisationRepository;
+import com.example.trip_sheet_backend.services.TripService.TripDelegationFinancialSnapshotSyncService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -37,6 +38,7 @@ class PurchaseOrderServiceImpUpdateTest {
   @Mock private CustomFieldRepository customFieldRepository;
   @Mock private TripPassengerCustomFieldValueRepository tripPassengerCustomFieldValueRepository;
   @Mock private VendorOrganisationRepository vendorOrganisationRepository;
+  @Mock private TripDelegationFinancialSnapshotSyncService delegationFinancialSnapshotSyncService;
 
   private PurchaseOrderServiceImp purchaseOrderService;
 
@@ -51,7 +53,8 @@ class PurchaseOrderServiceImpUpdateTest {
         tripSummaryRepository,
         customFieldRepository,
         tripPassengerCustomFieldValueRepository,
-        vendorOrganisationRepository
+        vendorOrganisationRepository,
+        delegationFinancialSnapshotSyncService
     );
 
     UUID orderId = UUID.randomUUID();

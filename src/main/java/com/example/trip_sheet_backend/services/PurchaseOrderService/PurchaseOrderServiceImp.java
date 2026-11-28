@@ -47,6 +47,7 @@ import com.example.trip_sheet_backend.repositories.TenantRepository;
 import com.example.trip_sheet_backend.repositories.TripPassengerCustomFieldValueRepository;
 import com.example.trip_sheet_backend.repositories.TripSummaryRepository;
 import com.example.trip_sheet_backend.repositories.VendorOrganisationRepository;
+import com.example.trip_sheet_backend.services.TripService.TripDelegationFinancialSnapshotSyncService;
 
 @Service
 public class PurchaseOrderServiceImp implements PurchaseOrderService {
@@ -59,6 +60,7 @@ public class PurchaseOrderServiceImp implements PurchaseOrderService {
   private final CustomFieldRepository customFieldRepository;
   private final TripPassengerCustomFieldValueRepository tripPassengerCustomFieldValueRepository;
   private final VendorOrganisationRepository vendorOrganisationRepository;
+  private final TripDelegationFinancialSnapshotSyncService delegationFinancialSnapshotSyncService;
   private final ObjectMapper objectMapper = new ObjectMapper();
 
   public PurchaseOrderServiceImp(
@@ -69,7 +71,8 @@ public class PurchaseOrderServiceImp implements PurchaseOrderService {
       TripSummaryRepository tripSummaryRepository,
       CustomFieldRepository customFieldRepository,
       TripPassengerCustomFieldValueRepository tripPassengerCustomFieldValueRepository,
-      VendorOrganisationRepository vendorOrganisationRepository
+      VendorOrganisationRepository vendorOrganisationRepository,
+      TripDelegationFinancialSnapshotSyncService delegationFinancialSnapshotSyncService
   ) {
     this.purchaseOrderRepository = purchaseOrderRepository;
     this.invoiceRepository = invoiceRepository;
@@ -79,6 +82,7 @@ public class PurchaseOrderServiceImp implements PurchaseOrderService {
     this.customFieldRepository = customFieldRepository;
     this.tripPassengerCustomFieldValueRepository = tripPassengerCustomFieldValueRepository;
     this.vendorOrganisationRepository = vendorOrganisationRepository;
+    this.delegationFinancialSnapshotSyncService = delegationFinancialSnapshotSyncService;
   }
 
   @Override
@@ -144,7 +148,9 @@ public class PurchaseOrderServiceImp implements PurchaseOrderService {
       purchaseOrder.setUpdatedBy(updatedBy.toString());
     }
 
-    return purchaseOrderRepository.save(purchaseOrder);
+    PurchaseOrder savedPurchaseOrder = purchaseOrderRepository.save(purchaseOrder);
+    delegationFinancialSnapshotSyncService.refreshForPurchaseOrder(savedPurchaseOrder);
+    return savedPurchaseOrder;
   }
 
   @Override
@@ -161,6 +167,7 @@ public class PurchaseOrderServiceImp implements PurchaseOrderService {
     }
 
     purchaseOrderRepository.save(purchaseOrder);
+    delegationFinancialSnapshotSyncService.markPurchaseOrderDeleted(purchaseOrder);
   }
 
   @Override

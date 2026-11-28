@@ -10,11 +10,15 @@ import java.time.ZoneId;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -28,6 +32,8 @@ import com.example.trip_sheet_backend.models.Tax;
 import com.example.trip_sheet_backend.models.Tenant;
 import com.example.trip_sheet_backend.models.Trip;
 import com.example.trip_sheet_backend.models.TripCharges;
+import com.example.trip_sheet_backend.models.TripDelegationFinancialSnapshot;
+import com.example.trip_sheet_backend.models.TripDelegationFinancialSnapshot.CalculationStatus;
 import com.example.trip_sheet_backend.models.TripSummary;
 import com.example.trip_sheet_backend.models.VendorOrganisation;
 import com.example.trip_sheet_backend.models.VendorOrganisationRateCard;
@@ -39,6 +45,7 @@ import com.example.trip_sheet_backend.repositories.PurchaseOrderRepository;
 import com.example.trip_sheet_backend.repositories.PurchaseOrderNumberRuleRepository;
 import com.example.trip_sheet_backend.repositories.TripRepository;
 import com.example.trip_sheet_backend.repositories.TripChargesRepository;
+import com.example.trip_sheet_backend.repositories.TripDelegationFinancialSnapshotRepository;
 import com.example.trip_sheet_backend.repositories.TripSummaryRepository;
 import com.example.trip_sheet_backend.repositories.TenantRepository;
 import com.example.trip_sheet_backend.repositories.VendorOrganisationRateCardRepository;
@@ -47,6 +54,7 @@ import com.example.trip_sheet_backend.repositories.VendorPartnerRateCardReposito
 import com.example.trip_sheet_backend.repositories.VendorPartnerRepository;
 import com.example.trip_sheet_backend.repositories.VendorDelegationHistoryRepository;
 import com.example.trip_sheet_backend.repositories.RateCardPackageRepository;
+import com.example.trip_sheet_backend.services.TripService.TripDelegationFinancialSnapshotSyncService;
 
 @Service
 public class TripBillingService {
@@ -56,6 +64,7 @@ public class TripBillingService {
   private static final BigDecimal ONE_HUNDRED = new BigDecimal("100");
   private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
   private static final ZoneId BUSINESS_TIME_ZONE = ZoneId.of("Asia/Kolkata");
+  private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
   private final PurchaseOrderRepository purchaseOrderRepository;
   private final PurchaseOrderNumberRuleRepository purchaseOrderNumberRuleRepository;
@@ -68,6 +77,8 @@ public class TripBillingService {
   private final VendorPartnerRepository vendorPartnerRepository;
   private final VendorPartnerRateCardRepository vendorPartnerRateCardRepository;
   private final VendorDelegationHistoryRepository vendorDelegationHistoryRepository;
+  private final TripDelegationFinancialSnapshotRepository delegationFinancialSnapshotRepository;
+  private final TripDelegationFinancialSnapshotSyncService delegationFinancialSnapshotSyncService;
   private final RateCardPackageRepository rateCardPackageRepository;
 
   public TripBillingService(
@@ -82,7 +93,9 @@ public class TripBillingService {
       VendorPartnerRepository vendorPartnerRepository,
       VendorPartnerRateCardRepository vendorPartnerRateCardRepository,
       VendorDelegationHistoryRepository vendorDelegationHistoryRepository,
-      RateCardPackageRepository rateCardPackageRepository
+      RateCardPackageRepository rateCardPackageRepository,
+      TripDelegationFinancialSnapshotRepository delegationFinancialSnapshotRepository,
+      TripDelegationFinancialSnapshotSyncService delegationFinancialSnapshotSyncService
   ) {
     this.purchaseOrderRepository = purchaseOrderRepository;
     this.purchaseOrderNumberRuleRepository = purchaseOrderNumberRuleRepository;
@@ -96,6 +109,243 @@ public class TripBillingService {
     this.vendorPartnerRateCardRepository = vendorPartnerRateCardRepository;
     this.vendorDelegationHistoryRepository = vendorDelegationHistoryRepository;
     this.rateCardPackageRepository = rateCardPackageRepository;
+    this.delegationFinancialSnapshotRepository = delegationFinancialSnapshotRepository;
+    this.delegationFinancialSnapshotSyncService = delegationFinancialSnapshotSyncService;
+  }
+
+  @Transactional(rollbackFor = Exception.class)
+  public TripDelegationFinancialSnapshot createDelegationFinancialSnapshot(
+      Trip trip, VendorDelegationHistory delegation) {
+    if (trip == null || delegation == null || delegation.getId() == null
+        || delegation.getFromVendor() == null || delegation.getToVendor() == null) {
+      throw new IllegalArgumentException("Trip and complete vendor delegation are required");
+    }
+
+    List<VendorDelegationHistory> history = vendorDelegationHistoryRepository
+        .findByTrip_IdAndIsDeletedFalseOrderByDelegatedAtAscCreatedAtAsc(trip.getId());
+    int delegationIndex = -1;
+    for (int i = 0; i < history.size(); i++) {
+      if (delegation.getId().equals(history.get(i).getId())) {
+        delegationIndex = i;
+        break;
+      }
+    }
+
+    if (delegationIndex < 0) {
+      throw new IllegalStateException("Saved delegation was not found in trip history");
+    }
+
+    PricingContext receivableContext;
+    if (delegationIndex == 0) {
+      receivableContext = trip.getClientVendor() != null
+          ? resolveAssociateCustomerPricingContext(trip, delegation.getFromVendor())
+          : resolveOrganisationPricingContext(trip, delegation.getFromVendor());
+    } else {
+      VendorDelegationHistory previous = history.get(delegationIndex - 1);
+      receivableContext = resolvePartnerPricingContext(trip, previous.getFromVendor(), previous.getToVendor());
+    }
+    PricingContext payableContext = resolvePartnerPricingContext(
+        trip, delegation.getFromVendor(), delegation.getToVendor());
+
+    TripDelegationFinancialSnapshot snapshot = delegationFinancialSnapshotRepository
+        .findByDelegationHistory_Id(delegation.getId())
+        .orElseGet(TripDelegationFinancialSnapshot::new);
+    snapshot.setDelegationHistory(delegation);
+    snapshot.setReportingVendor(delegation.getFromVendor());
+    snapshot.setTripStartDate(trip.getStartDate());
+    snapshot.setCurrencyCode("INR");
+    snapshot.setReceivableRateSnapshot(serializeRateSnapshot(receivableContext));
+    snapshot.setPayableRateSnapshot(serializeRateSnapshot(payableContext));
+    snapshot.setCalculationStatus(CalculationStatus.PENDING_COMPLETION);
+    snapshot.setCalculationNote(null);
+    snapshot.setCalculatedAt(null);
+    return delegationFinancialSnapshotRepository.save(snapshot);
+  }
+
+  @Transactional(rollbackFor = Exception.class)
+  public void finalizeDelegationFinancialSnapshots(UUID tripId) {
+    if (tripId == null) {
+      throw new IllegalArgumentException("Trip id is required to finalize delegation financial snapshots");
+    }
+    List<VendorDelegationHistory> delegations = vendorDelegationHistoryRepository
+        .findByTrip_IdAndIsDeletedFalseOrderByDelegatedAtAscCreatedAtAsc(tripId);
+    if (delegations.isEmpty()) {
+      return;
+    }
+
+    Trip trip = delegations.get(0).getTrip();
+    TripSummary tripSummary = tripSummaryRepository.findByTripId_Id(tripId)
+        .orElseThrow(() -> new IllegalStateException("Trip summary is required to finalize delegation amounts"));
+    List<PurchaseOrder> purchaseOrders = purchaseOrderRepository
+        .findByTripSummary_IdAndIsDeletedFalse(tripSummary.getId());
+    Tenant client = trip.getClientVendor() != null ? trip.getClientVendor()
+        : trip.getOrganisation() != null ? trip.getOrganisation() : trip.getTenant();
+    UUID originatingVendorId = delegations.get(0).getFromVendor().getId();
+    PurchaseOrder clientOrder = purchaseOrders.stream()
+        .filter(order -> order.getTenant() != null && client != null
+            && client.getId().equals(order.getTenant().getId()))
+        .filter(order -> order.getSupplierVendor() != null
+            && originatingVendorId.equals(order.getSupplierVendor().getId()))
+        .findFirst()
+        .orElse(null);
+
+    if (clientOrder == null || clientOrder.getTotalAmount() == null) {
+      markSnapshotsUnavailable(delegations, "Client-side billed amount is not available");
+      return;
+    }
+
+    Map<UUID, PurchaseOrder> receivableOrderByVendor = new java.util.HashMap<>();
+    receivableOrderByVendor.put(originatingVendorId, clientOrder);
+    List<PurchaseOrder> orders = purchaseOrders;
+    for (VendorDelegationHistory delegation : delegations) {
+      TripDelegationFinancialSnapshot snapshot = delegationFinancialSnapshotRepository
+          .findByDelegationHistory_Id(delegation.getId()).orElse(null);
+      if (snapshot == null) {
+        log.warn("No financial snapshot exists for delegation {} on trip {}", delegation.getId(), tripId);
+        continue;
+      }
+
+      PurchaseOrder payableOrder = orders.stream()
+          .filter(order -> order.getTenant() != null
+              && delegation.getFromVendor().getId().equals(order.getTenant().getId()))
+          .filter(order -> order.getSupplierVendor() != null
+              && delegation.getToVendor().getId().equals(order.getSupplierVendor().getId()))
+          .findFirst()
+          .orElse(null);
+      if (payableOrder == null || payableOrder.getTotalAmount() == null) {
+        markUnavailable(snapshot, "Partner payable amount is not available");
+        delegationFinancialSnapshotRepository.save(snapshot);
+        continue;
+      }
+
+      PurchaseOrder receivableOrder = receivableOrderByVendor.getOrDefault(
+          delegation.getFromVendor().getId(), clientOrder);
+      BigDecimal receivable = scaleCurrency(receivableOrder.getTotalAmount());
+      BigDecimal payable = scaleCurrency(payableOrder.getTotalAmount());
+      snapshot.setReceivablePurchaseOrder(receivableOrder);
+      snapshot.setPayablePurchaseOrder(payableOrder);
+      snapshot.setReceivableAmount(receivable);
+      snapshot.setPayableAmount(payable);
+      snapshot.setRetainedAmount(scaleCurrency(receivable.subtract(payable)));
+      snapshot.setCalculationStatus(CalculationStatus.CALCULATED);
+      snapshot.setCalculationNote(null);
+      snapshot.setCalculatedAt(System.currentTimeMillis());
+      delegationFinancialSnapshotRepository.save(snapshot);
+      receivableOrderByVendor.put(delegation.getToVendor().getId(), payableOrder);
+    }
+  }
+
+  private void markSnapshotsUnavailable(List<VendorDelegationHistory> delegations, String note) {
+    for (VendorDelegationHistory delegation : delegations) {
+      delegationFinancialSnapshotRepository.findByDelegationHistory_Id(delegation.getId())
+          .ifPresent(snapshot -> {
+            markUnavailable(snapshot, note);
+            delegationFinancialSnapshotRepository.save(snapshot);
+          });
+    }
+  }
+
+  private void markUnavailable(TripDelegationFinancialSnapshot snapshot, String note) {
+    snapshot.setCalculationStatus(CalculationStatus.RATE_UNAVAILABLE);
+    snapshot.setCalculationNote(note);
+    snapshot.setReceivablePurchaseOrder(null);
+    snapshot.setPayablePurchaseOrder(null);
+    snapshot.setReceivableAmount(null);
+    snapshot.setPayableAmount(null);
+    snapshot.setRetainedAmount(null);
+    snapshot.setCalculatedAt(null);
+  }
+
+  private String serializeRateSnapshot(PricingContext context) {
+    Map<String, Object> values = new LinkedHashMap<>();
+    values.put("rateCardId", context.rateCardId());
+    values.put("rateCardType", context.rateCardType());
+    values.put("baseFare", context.baseFare());
+    values.put("extraKmCharge", context.extraKmCharge());
+    values.put("extraHrCharge", context.extraHrCharge());
+    values.put("dailyAllowanceCharge", context.dailyAllowanceCharge());
+    values.put("earlyAllowanceCharge", context.earlyAllowanceCharge());
+    values.put("lateAllowanceCharge", context.lateAllowanceCharge());
+    values.put("hourlyAllowanceCharge", context.hourlyAllowanceCharge());
+    values.put("isHourlyAllowance", context.isHourlyAllowance());
+    values.put("earlyAllowanceEndTime", context.earlyAllowanceEndTime() == null
+        ? null : context.earlyAllowanceEndTime().toString());
+    values.put("lateAllowanceStartTime", context.lateAllowanceStartTime() == null
+        ? null : context.lateAllowanceStartTime().toString());
+    values.put("allowanceCutOffHrs", context.allowanceCutOffHrs());
+    values.put("noOfDaysHourCutoff", context.noOfDaysHourCutoff());
+    values.put("dutyType", context.dutyType() == null ? null : context.dutyType().name());
+    values.put("taxes", Map.of(
+        "cgst", Objects.requireNonNullElse(context.taxRates().cgstPercentage(), ZERO),
+        "sgst", Objects.requireNonNullElse(context.taxRates().sgstPercentage(), ZERO),
+        "igst", Objects.requireNonNullElse(context.taxRates().igstPercentage(), ZERO)));
+    values.put("rateCardPackageName", context.rateCardPackageName());
+    values.put("dutyTypeName", context.dutyTypeName());
+    values.put("notes", context.notes());
+    try {
+      return OBJECT_MAPPER.writeValueAsString(values);
+    } catch (JsonProcessingException ex) {
+      throw new IllegalStateException("Unable to serialize delegation rate-card snapshot", ex);
+    }
+  }
+
+  private PricingContext pricingContextFromSnapshot(String json, Tenant billTo, Tenant supplier) {
+    if (json == null || json.isBlank()) {
+      throw new IllegalStateException("Delegation rate-card snapshot is missing");
+    }
+    try {
+      JsonNode values = OBJECT_MAPPER.readTree(json);
+      JsonNode taxes = values.path("taxes");
+      String dutyType = textValue(values, "dutyType");
+      String rateCardId = textValue(values, "rateCardId");
+      return new PricingContext(
+          billTo,
+          supplier,
+          decimalValue(values, "baseFare"),
+          decimalValue(values, "extraKmCharge"),
+          decimalValue(values, "extraHrCharge"),
+          decimalValue(values, "dailyAllowanceCharge"),
+          decimalValue(values, "earlyAllowanceCharge"),
+          decimalValue(values, "lateAllowanceCharge"),
+          decimalValue(values, "hourlyAllowanceCharge"),
+          values.path("isHourlyAllowance").asBoolean(false),
+          timeValue(values, "earlyAllowanceEndTime"),
+          timeValue(values, "lateAllowanceStartTime"),
+          integerValue(values, "allowanceCutOffHrs"),
+          integerValue(values, "noOfDaysHourCutoff"),
+          dutyType == null ? null : DutyType.typeDuty.valueOf(dutyType),
+          new TaxRateSummary(
+              decimalValue(taxes, "cgst"),
+              decimalValue(taxes, "sgst"),
+              decimalValue(taxes, "igst")),
+          textValue(values, "dutyTypeName"),
+          textValue(values, "rateCardPackageName"),
+          textValue(values, "notes"),
+          rateCardId == null ? null : UUID.fromString(rateCardId),
+          textValue(values, "rateCardType"));
+    } catch (JsonProcessingException | IllegalArgumentException ex) {
+      throw new IllegalStateException("Unable to read delegation rate-card snapshot", ex);
+    }
+  }
+
+  private BigDecimal decimalValue(JsonNode values, String field) {
+    JsonNode value = values.get(field);
+    return value == null || value.isNull() ? null : value.decimalValue();
+  }
+
+  private Integer integerValue(JsonNode values, String field) {
+    JsonNode value = values.get(field);
+    return value == null || value.isNull() ? null : value.intValue();
+  }
+
+  private String textValue(JsonNode values, String field) {
+    JsonNode value = values.get(field);
+    return value == null || value.isNull() ? null : value.asText();
+  }
+
+  private LocalTime timeValue(JsonNode values, String field) {
+    String value = textValue(values, field);
+    return value == null ? null : LocalTime.parse(value);
   }
 
   @Transactional(rollbackFor = Exception.class)
@@ -110,12 +360,20 @@ public class TripBillingService {
     TripSummary tripSummary = tripSummaryRepository.findByTripId_Id(trip.getId())
         .orElseThrow(() -> new RuntimeException("Trip summary not found for billing"));
 
-    // The organisation PO belongs to the vendor that accepted the booking,
-    // never to the final executing/delegated vendor.
+    // The client-side PO belongs to the original vendor, not the final executor.
+    List<VendorDelegationHistory> delegations = vendorDelegationHistoryRepository
+        .findByTrip_IdAndIsDeletedFalseOrderByDelegatedAtAscCreatedAtAsc(trip.getId());
     Tenant purchaseOrderVendor = resolveOriginalBookingVendor(trip);
-    PricingContext pricingContext = trip.getClientVendor() != null
-        ? resolveAssociateCustomerPricingContext(trip, purchaseOrderVendor)
-        : resolveOrganisationPricingContext(trip, purchaseOrderVendor);
+    TripDelegationFinancialSnapshot firstSnapshot = delegations.isEmpty() ? null
+        : delegationFinancialSnapshotRepository
+            .findByDelegationHistory_Id(delegations.get(0).getId()).orElse(null);
+    PricingContext pricingContext = firstSnapshot != null
+        ? pricingContextFromSnapshot(firstSnapshot.getReceivableRateSnapshot(),
+            trip.getClientVendor() != null ? trip.getClientVendor() : trip.getOrganisation(),
+            purchaseOrderVendor)
+        : trip.getClientVendor() != null
+            ? resolveAssociateCustomerPricingContext(trip, purchaseOrderVendor)
+            : resolveOrganisationPricingContext(trip, purchaseOrderVendor);
     ChargeSnapshot chargeSnapshot = buildChargeSnapshot(tripSummary, pricingContext);
 
     if (purchaseOrderRepository.existsByTripSummary_IdAndIsDeletedFalse(tripSummary.getId())) {
@@ -215,7 +473,12 @@ public class TripBillingService {
               && Objects.equals(order.getSupplierVendor() == null ? null : order.getSupplierVendor().getId(), delegation.getToVendor().getId()));
       if (purchaseOrderExists) continue;
       try {
-        PricingContext context = resolvePartnerPricingContext(trip, delegation.getFromVendor(), delegation.getToVendor());
+        TripDelegationFinancialSnapshot financialSnapshot = delegationFinancialSnapshotRepository
+            .findByDelegationHistory_Id(delegation.getId()).orElse(null);
+        PricingContext context = financialSnapshot != null
+            ? pricingContextFromSnapshot(financialSnapshot.getPayableRateSnapshot(),
+                delegation.getFromVendor(), delegation.getToVendor())
+            : resolvePartnerPricingContext(trip, delegation.getFromVendor(), delegation.getToVendor());
         ChargeSnapshot charges = buildChargeSnapshot(tripSummary, context);
         PurchaseOrder pricingSnapshot = buildPurchaseOrder(trip, tripSummary, context, charges);
         // This is Vendor B's real PO.  Vendor A is the buyer/owner while B is
@@ -275,7 +538,8 @@ public class TripBillingService {
         continue;
       }
       applyReimbursableCharges(purchaseOrder, tollTotal, parkingTotal, otherTotal);
-      purchaseOrderRepository.save(purchaseOrder);
+      PurchaseOrder savedPurchaseOrder = purchaseOrderRepository.save(purchaseOrder);
+      delegationFinancialSnapshotSyncService.refreshForPurchaseOrder(savedPurchaseOrder);
     }
   }
 
@@ -629,7 +893,9 @@ public class TripBillingService {
         buildTaxRateSummaryForTaxes(taxes),
         trip.getDutyType() == null ? null : trip.getDutyType().getName(),
         buildRateCardPackageName(rateCard.getCity(), trip.getVehicleType(), trip.getDutyType()),
-        "Vendor to organisation billing"
+        "Vendor to organisation billing",
+        rateCard.getId(),
+        "VENDOR_ORGANISATION"
     );
   }
 
@@ -667,7 +933,9 @@ public class TripBillingService {
         buildTaxRateSummaryForTaxes(relationship.getTaxList()),
         trip.getDutyType() == null ? null : trip.getDutyType().getName(),
         buildRateCardPackageName(rateCard.getCity(), trip.getVehicleType(), trip.getDutyType()),
-        "Vendor to associate customer billing");
+        "Vendor to associate customer billing",
+        rateCard.getId(),
+        "VENDOR_PARTNER");
   }
 
   private PricingContext resolvePartnerPricingContext(Trip trip) {
@@ -710,7 +978,9 @@ public class TripBillingService {
         buildTaxRateSummaryForTaxes(taxes),
         trip.getDutyType() == null ? null : trip.getDutyType().getName(),
         buildRateCardPackageName(rateCard.getCity(), trip.getVehicleType(), trip.getDutyType()),
-        "Partner vendor to primary vendor billing"
+        "Partner vendor to primary vendor billing",
+        rateCard.getId(),
+        "VENDOR_PARTNER"
     );
   }
 
@@ -998,7 +1268,9 @@ public class TripBillingService {
       TaxRateSummary taxRates,
       String dutyTypeName,
       String rateCardPackageName,
-      String notes
+      String notes,
+      UUID rateCardId,
+      String rateCardType
   ) {
   }
 

@@ -80,6 +80,14 @@ Integration notes (practical)
 - Keep allocation generation logic in `TripService` or a new `BillingService` called from `TripService` when status becomes `CLOSED`.
 - Make allocation calculation deterministic and idempotent: before creating allocations, check if allocations already exist for the trip and billing rule.
 
+Purchased-duty financial analysis
+- `TripDelegationFinancialSnapshot` stores one financial snapshot per vendor delegation, linked to `VendorDelegationHistory`.
+- Applicable receivable and partner-payable rate-card values are captured when the trip is delegated. Completion billing uses those captured values so later rate-card changes do not alter the calculation.
+- After completion billing creates the client and partner purchase orders, the snapshot stores receivable, payable, and retained amount (`receivable - payable`). Trips without required billing data are marked `RATE_UNAVAILABLE` and excluded from calculated totals.
+- Both the receivable-side and payable-side PO IDs and order numbers are returned with each analysis row.
+- Apply `database/migrations/2026112801_create_trip_delegation_financial_snapshots.sql` and `database/migrations/2026112802_add_purchase_order_refs_to_trip_delegation_snapshots.sql` before deploying this change.
+- Vendor analysis endpoint: `GET /analytics/purchased-duties?startDate={startDate}&endDate={endDate}&page=0&size=20`. The authenticated vendor determines tenant scope. Its paginated rows and summary read calculated snapshots, not purchase orders or invoices.
+
 Examples
 
 Example 1 — Trip-wise (single PO):

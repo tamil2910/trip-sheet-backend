@@ -11,4 +11,9 @@ public interface TripRepository extends BaseRepository<Trip, UUID> {
 
   List<Trip> findByVendor_IdAndAssignedByVendor_IdIsNotNullAndIsShareToPartnerTrueAndPartnerResponseStatusAndIsDeletedFalseOrderByPickupTimeAsc(
       UUID vendorId, Trip.PartnerResponseStatus partnerResponseStatus);
+
+  long countByTenant_IdAndStartDateBetweenAndIsDeletedFalse(UUID tenantId, Long startDate, Long endDate);
+
+  long countByTenant_IdAndStartDateBetweenAndIsDeletedFalseAndTripStatus(
+      UUID tenantId, Long startDate, Long endDate, Trip.TripStatus status);
 }

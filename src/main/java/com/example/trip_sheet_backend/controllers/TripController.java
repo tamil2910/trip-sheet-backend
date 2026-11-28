@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.example.trip_sheet_backend.dtos.TripDtos.TripAllotRequestDTO;
 import com.example.trip_sheet_backend.dtos.TripDtos.TripArrivedRequestDTO;
+import com.example.trip_sheet_backend.dtos.TripDtos.TripCountResponseDto;
 import com.example.trip_sheet_backend.dtos.TripDtos.TripCreateRequestDTO;
 import com.example.trip_sheet_backend.dtos.TripDtos.TripDispatchRequestDTO;
 import com.example.trip_sheet_backend.dtos.TripDtos.TripLocationRequestDTO;
@@ -787,6 +788,20 @@ public class TripController {
     }
     if (!assigned.equals(expected)) {
       throw new IllegalArgumentException("Each passenger must be assigned to a pickup stop with a pickupTime");
+    }
+  }
+
+  @PreAuthorize("hasRole('ADMIN')")
+  @GetMapping("/count")
+  public ResponseEntity<ApiResponse<TripCountResponseDto>> getTripCounts(
+      @RequestParam UUID tenantId,
+      @RequestParam Long startDate,
+      @RequestParam Long endDate) {
+    try {
+      TripCountResponseDto counts = tripServiceImp.getTripCounts(tenantId, startDate, endDate);
+      return ResponseEntity.ok(new ApiResponse<>(true, "Trip counts fetched successfully", counts));
+    } catch (IllegalArgumentException ex) {
+      return ResponseEntity.badRequest().body(new ApiResponse<>(false, ex.getMessage(), null));
     }
   }
 }
