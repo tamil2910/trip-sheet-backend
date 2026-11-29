@@ -12,7 +12,7 @@ import com.example.trip_sheet_backend.models.PurchaseOrder;
 import com.example.trip_sheet_backend.models.Tenant;
 
 public interface PurchaseOrderService {
-  Page<PurchaseOrder> getPurchaseOrdersByTenant(Tenant tokenTenant, Pageable pageable);
+  Page<PurchaseOrder> getPurchaseOrdersByTenant(Tenant tokenTenant, Pageable pageable, boolean delegatedOnly);
 
   PurchaseOrder updatePurchaseOrder(UUID purchaseOrderId, PurchaseOrderUpdateRequestDTO body, Tenant tokenTenant, UUID updatedBy);
 

@@ -26,6 +26,8 @@ import org.springframework.transaction.annotation.Transactional;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 
 import com.example.trip_sheet_backend.dtos.PurchaseOrderDtos.PurchaseOrderUpdateRequestDTO;
 import com.example.trip_sheet_backend.dtos.PurchaseOrderDtos.CombinePurchaseOrdersRequestDTO;
@@ -36,8 +38,9 @@ import com.example.trip_sheet_backend.models.Invoice;
 import com.example.trip_sheet_backend.models.PurchaseOrder;
 import com.example.trip_sheet_backend.models.PurchaseOrderAllocation;
 import com.example.trip_sheet_backend.models.Tenant;
-import com.example.trip_sheet_backend.models.TripSummary;
 import com.example.trip_sheet_backend.models.Trip;
+import com.example.trip_sheet_backend.models.TripSummary;
+import com.example.trip_sheet_backend.models.VendorDelegationHistory;
 import com.example.trip_sheet_backend.models.VendorOrganisation;
 import com.example.trip_sheet_backend.repositories.CustomFieldRepository;
 import com.example.trip_sheet_backend.repositories.InvoiceRepository;
@@ -87,7 +90,8 @@ public class PurchaseOrderServiceImp implements PurchaseOrderService {
 
   @Override
   @Transactional(readOnly = true)
-  public Page<PurchaseOrder> getPurchaseOrdersByTenant(Tenant tokenTenant, Pageable pageable) {
+  public Page<PurchaseOrder> getPurchaseOrdersByTenant(
+      Tenant tokenTenant, Pageable pageable, boolean delegatedOnly) {
     validateTenant(tokenTenant);
 
     Specification<PurchaseOrder> spec = (root, query, cb) -> {
@@ -103,6 +107,19 @@ public class PurchaseOrderServiceImp implements PurchaseOrderService {
         Predicate buyerId = cb.equal(root.join("tenant", JoinType.LEFT).get("id"), tokenTenant.getId());
         Predicate legacySupplierName = cb.equal(root.get("supplierName"), tokenTenant.getTenantName());
         predicates.add(cb.or(supplierId, buyerId, legacySupplierName));
+      }
+
+      if (delegatedOnly) {
+        Join<PurchaseOrder, TripSummary> tripSummary = root.join("tripSummary", JoinType.INNER);
+        Join<TripSummary, Trip> trip = tripSummary.join("tripId", JoinType.INNER);
+        Subquery<Integer> delegationExists = query.subquery(Integer.class);
+        Root<VendorDelegationHistory> delegation = delegationExists.from(VendorDelegationHistory.class);
+        delegationExists.select(cb.literal(1)).where(
+            cb.equal(delegation.get("trip").get("id"), trip.get("id")),
+            cb.equal(delegation.get("fromVendor").get("id"), root.get("tenant").get("id")),
+            cb.equal(delegation.get("toVendor").get("id"), root.get("supplierVendor").get("id")),
+            cb.isFalse(delegation.get("isDeleted")));
+        predicates.add(cb.exists(delegationExists));
       }
 
       return cb.and(predicates.toArray(new Predicate[0]));

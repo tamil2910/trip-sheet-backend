@@ -94,6 +94,7 @@ public class PurchaseOrderController {
   @GetMapping
   public ResponseEntity<ApiResponse<Map<String, Object>>> getPurchaseOrders(
       @RequestParam Map<String, Object> filters,
+      @RequestParam(defaultValue = "false") boolean delegatedOnly,
       Pageable pageable,
       HttpServletRequest request
   ) {
@@ -117,7 +118,7 @@ public class PurchaseOrderController {
     Pageable effectivePageable = PageRequest.of(Math.max(page, 0), Math.max(size, 1), sort);
 
     Page<PurchaseOrderResponseDTO> result = purchaseOrderService
-        .getPurchaseOrdersByTenant(tokenTenant, effectivePageable)
+        .getPurchaseOrdersByTenant(tokenTenant, effectivePageable, delegatedOnly)
         .map(PurchaseOrderResponseDTO::fromEntity);
 
     Map<String, Object> response = new java.util.HashMap<>();
