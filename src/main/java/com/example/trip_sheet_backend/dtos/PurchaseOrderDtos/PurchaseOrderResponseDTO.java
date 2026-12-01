@@ -5,6 +5,7 @@ import java.util.UUID;
 import java.util.List;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.example.trip_sheet_backend.models.PurchaseOrder;
 import com.example.trip_sheet_backend.models.PeopleTenant;
 import com.example.trip_sheet_backend.models.Trip;
@@ -116,6 +117,13 @@ public class PurchaseOrderResponseDTO {
   private BigDecimal roundOffAmount;
   private BigDecimal totalAmount;
   private String notes;
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  private DelegationFinancialSnapshotResponseDTO delegationFinancialSnapshot;
+
+  public void setDelegationFinancialSnapshot(
+      DelegationFinancialSnapshotResponseDTO delegationFinancialSnapshot) {
+    this.delegationFinancialSnapshot = delegationFinancialSnapshot;
+  }
 
   public static PurchaseOrderResponseDTO fromEntity(PurchaseOrder entity) {
     entity.refreshLineItems();
@@ -222,7 +230,8 @@ public class PurchaseOrderResponseDTO {
         entity.getNonTaxableTotal(),
         entity.getRoundOffAmount(),
         entity.getTotalAmount(),
-        entity.getNotes()
+        entity.getNotes(),
+        null
     );
   }
 

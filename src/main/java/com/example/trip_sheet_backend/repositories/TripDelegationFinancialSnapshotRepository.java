@@ -1,6 +1,8 @@
 package com.example.trip_sheet_backend.repositories;
 
 import java.math.BigDecimal;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -22,6 +24,17 @@ public interface TripDelegationFinancialSnapshotRepository
   java.util.List<TripDelegationFinancialSnapshot> findByReceivablePurchaseOrder_IdAndIsDeletedFalse(UUID purchaseOrderId);
 
   java.util.List<TripDelegationFinancialSnapshot> findByPayablePurchaseOrder_IdAndIsDeletedFalse(UUID purchaseOrderId);
+
+  @EntityGraph(attributePaths = {
+      "delegationHistory",
+      "delegationHistory.trip",
+      "delegationHistory.toVendor",
+      "receivablePurchaseOrder",
+      "payablePurchaseOrder"
+  })
+  List<TripDelegationFinancialSnapshot>
+      findByPayablePurchaseOrder_IdInAndReportingVendor_IdAndIsDeletedFalse(
+          Collection<UUID> purchaseOrderIds, UUID reportingVendorId);
 
   @EntityGraph(attributePaths = {
       "delegationHistory",

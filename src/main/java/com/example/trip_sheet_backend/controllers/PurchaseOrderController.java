@@ -117,9 +117,17 @@ public class PurchaseOrderController {
     }
     Pageable effectivePageable = PageRequest.of(Math.max(page, 0), Math.max(size, 1), sort);
 
-    Page<PurchaseOrderResponseDTO> result = purchaseOrderService
-        .getPurchaseOrdersByTenant(tokenTenant, effectivePageable, delegatedOnly)
-        .map(PurchaseOrderResponseDTO::fromEntity);
+    var purchaseOrders = purchaseOrderService
+        .getPurchaseOrdersByTenant(tokenTenant, effectivePageable, delegatedOnly);
+    Page<PurchaseOrderResponseDTO> result = purchaseOrders.map(PurchaseOrderResponseDTO::fromEntity);
+    if (delegatedOnly && tokenTenant != null
+        && tokenTenant.getTenantType() == Tenant.TenantType.VENDOR) {
+      var snapshotByPayableOrderId = purchaseOrderService.getDelegationSnapshots(
+          purchaseOrders.getContent().stream().map(order -> order.getId()).toList(), tokenTenant);
+      for (PurchaseOrderResponseDTO response : result.getContent()) {
+        response.setDelegationFinancialSnapshot(snapshotByPayableOrderId.get(response.getId()));
+      }
+    }
 
     Map<String, Object> response = new java.util.HashMap<>();
     response.put("data", result.getContent());

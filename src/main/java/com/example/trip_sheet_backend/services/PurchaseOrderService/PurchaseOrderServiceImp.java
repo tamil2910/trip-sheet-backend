@@ -5,6 +5,8 @@ import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Collection;
 import java.util.Set;
 import java.util.UUID;
 import java.time.LocalDate;
@@ -33,6 +35,7 @@ import com.example.trip_sheet_backend.dtos.PurchaseOrderDtos.PurchaseOrderUpdate
 import com.example.trip_sheet_backend.dtos.PurchaseOrderDtos.CombinePurchaseOrdersRequestDTO;
 import com.example.trip_sheet_backend.dtos.PurchaseOrderDtos.PurchaseOrderAllocationRequestDTO;
 import com.example.trip_sheet_backend.dtos.PurchaseOrderDtos.PurchaseOrderLineItemUpdateDTO;
+import com.example.trip_sheet_backend.dtos.PurchaseOrderDtos.DelegationFinancialSnapshotResponseDTO;
 import com.example.trip_sheet_backend.models.CustomField;
 import com.example.trip_sheet_backend.models.Invoice;
 import com.example.trip_sheet_backend.models.PurchaseOrder;
@@ -45,6 +48,7 @@ import com.example.trip_sheet_backend.models.VendorOrganisation;
 import com.example.trip_sheet_backend.repositories.CustomFieldRepository;
 import com.example.trip_sheet_backend.repositories.InvoiceRepository;
 import com.example.trip_sheet_backend.repositories.PurchaseOrderRepository;
+import com.example.trip_sheet_backend.repositories.TripDelegationFinancialSnapshotRepository;
 import com.example.trip_sheet_backend.repositories.PurchaseOrderNumberRuleRepository;
 import com.example.trip_sheet_backend.repositories.TenantRepository;
 import com.example.trip_sheet_backend.repositories.TripPassengerCustomFieldValueRepository;
@@ -64,6 +68,7 @@ public class PurchaseOrderServiceImp implements PurchaseOrderService {
   private final TripPassengerCustomFieldValueRepository tripPassengerCustomFieldValueRepository;
   private final VendorOrganisationRepository vendorOrganisationRepository;
   private final TripDelegationFinancialSnapshotSyncService delegationFinancialSnapshotSyncService;
+  private final TripDelegationFinancialSnapshotRepository delegationFinancialSnapshotRepository;
   private final ObjectMapper objectMapper = new ObjectMapper();
 
   public PurchaseOrderServiceImp(
@@ -75,7 +80,8 @@ public class PurchaseOrderServiceImp implements PurchaseOrderService {
       CustomFieldRepository customFieldRepository,
       TripPassengerCustomFieldValueRepository tripPassengerCustomFieldValueRepository,
       VendorOrganisationRepository vendorOrganisationRepository,
-      TripDelegationFinancialSnapshotSyncService delegationFinancialSnapshotSyncService
+      TripDelegationFinancialSnapshotSyncService delegationFinancialSnapshotSyncService,
+      TripDelegationFinancialSnapshotRepository delegationFinancialSnapshotRepository
   ) {
     this.purchaseOrderRepository = purchaseOrderRepository;
     this.invoiceRepository = invoiceRepository;
@@ -86,6 +92,7 @@ public class PurchaseOrderServiceImp implements PurchaseOrderService {
     this.tripPassengerCustomFieldValueRepository = tripPassengerCustomFieldValueRepository;
     this.vendorOrganisationRepository = vendorOrganisationRepository;
     this.delegationFinancialSnapshotSyncService = delegationFinancialSnapshotSyncService;
+    this.delegationFinancialSnapshotRepository = delegationFinancialSnapshotRepository;
   }
 
   @Override
@@ -126,6 +133,25 @@ public class PurchaseOrderServiceImp implements PurchaseOrderService {
     };
 
     return purchaseOrderRepository.findAll(spec, pageable);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Map<UUID, DelegationFinancialSnapshotResponseDTO> getDelegationSnapshots(
+      Collection<UUID> purchaseOrderIds, Tenant reportingVendor) {
+    validateVendor(reportingVendor);
+    if (purchaseOrderIds == null || purchaseOrderIds.isEmpty()) {
+      return Map.of();
+    }
+
+    return delegationFinancialSnapshotRepository
+        .findByPayablePurchaseOrder_IdInAndReportingVendor_IdAndIsDeletedFalse(
+            purchaseOrderIds, reportingVendor.getId())
+        .stream()
+        .collect(java.util.stream.Collectors.toMap(
+            snapshot -> snapshot.getPayablePurchaseOrder().getId(),
+            DelegationFinancialSnapshotResponseDTO::fromEntity,
+            (first, ignored) -> first));
   }
 
   @Override

@@ -88,6 +88,7 @@ Purchased-duty financial analysis
 - Apply `database/migrations/2026112801_create_trip_delegation_financial_snapshots.sql` and `database/migrations/2026112802_add_purchase_order_refs_to_trip_delegation_snapshots.sql` before deploying this change.
 - Vendor analysis endpoint: `GET /analytics/purchased-duties?startDate={startDate}&endDate={endDate}&page=0&size=20`. The authenticated vendor determines tenant scope. Its paginated rows and summary read calculated snapshots, not purchase orders or invoices.
 - To list only the partner-payable POs created for delegated trips, use `GET /purchase-orders?delegatedOnly=true&page=0&size=10`. Omitting `delegatedOnly` preserves the normal all-visible-PO listing.
+- With `delegatedOnly=true`, each PO response includes `delegationFinancialSnapshot` for the authenticated reporting vendor when its snapshot exists. The snapshot contains receivable/payable/retained amounts, calculation status, partner, and both linked PO references; ordinary PO listing responses omit this field.
 
 Examples
 
