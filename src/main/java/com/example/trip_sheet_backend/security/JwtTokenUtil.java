@@ -126,28 +126,50 @@ public class JwtTokenUtil {
                 .compact();
     }
 
+    public String generateTripSosToken(UUID tripId, UUID passengerId, Long expiresAt) {
+        if (tripId == null || passengerId == null || expiresAt == null
+                || expiresAt <= System.currentTimeMillis()) {
+            throw new IllegalArgumentException("tripId, passengerId, and a future expiry are required for an SOS token");
+        }
+
+        return Jwts.builder()
+                .setSubject(tripId.toString())
+                .claim("type", "trip_sos")
+                .claim("trip_id", tripId.toString())
+                .claim("passenger_id", passengerId.toString())
+                .setIssuedAt(new Date(System.currentTimeMillis()))
+                .setExpiration(new Date(expiresAt))
+                .signWith(key, SignatureAlgorithm.HS256)
+                .compact();
+    }
+
     public String generateTripFeedbackToken(
             UUID tripId,
             UUID passengerId,
             UUID executedVendorId,
             UUID originVendorId,
             UUID organisationId) {
-        if (tripId == null || passengerId == null || executedVendorId == null || originVendorId == null || organisationId == null) {
-            throw new IllegalArgumentException("tripId, passengerId, executedVendorId, originVendorId, and organisationId are required to generate feedback token");
+        if (tripId == null || passengerId == null) {
+            throw new IllegalArgumentException("tripId and passengerId are required to generate feedback token");
         }
 
-        return Jwts.builder()
+        var tokenBuilder = Jwts.builder()
                 .setSubject(tripId.toString())
                 .claim("type", "trip_feedback")
                 .claim("trip_id", tripId.toString())
                 .claim("passenger_id", passengerId.toString())
-                .claim("executed_vendor_id", executedVendorId.toString())
-                .claim("origin_vendor_id", originVendorId.toString())
-                .claim("organisation_id", organisationId.toString())
                 .setIssuedAt(new Date(System.currentTimeMillis()))
-                .setExpiration(new Date(System.currentTimeMillis() + EXPIRATION_TIME))
-                .signWith(key, SignatureAlgorithm.HS256)
-                .compact();
+                .setExpiration(new Date(System.currentTimeMillis() + EXPIRATION_TIME));
+        if (executedVendorId != null) {
+            tokenBuilder.claim("executed_vendor_id", executedVendorId.toString());
+        }
+        if (originVendorId != null) {
+            tokenBuilder.claim("origin_vendor_id", originVendorId.toString());
+        }
+        if (organisationId != null) {
+            tokenBuilder.claim("organisation_id", organisationId.toString());
+        }
+        return tokenBuilder.signWith(key, SignatureAlgorithm.HS256).compact();
     }
 
 

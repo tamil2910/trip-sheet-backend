@@ -10,6 +10,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -40,6 +41,10 @@ import com.example.trip_sheet_backend.dtos.TripDtos.TripResponseDTO;
 import com.example.trip_sheet_backend.dtos.TripDtos.TripStartRequestDTO;
 import com.example.trip_sheet_backend.dtos.TripDtos.TripStopRequestDTO;
 import com.example.trip_sheet_backend.dtos.TripDtos.TripStopPassengerRequestDTO;
+import com.example.trip_sheet_backend.dtos.TripDtos.TripSosRequestDTO;
+import com.example.trip_sheet_backend.dtos.TripDtos.TripSosResolveRequestDTO;
+import com.example.trip_sheet_backend.dtos.TripDtos.TripSosResolutionResponseDTO;
+import com.example.trip_sheet_backend.dtos.TripDtos.TripSosResponseDTO;
 import com.example.trip_sheet_backend.dtos.TripDtos.TripSummaryResponseDTO;
 import com.example.trip_sheet_backend.dtos.TripDtos.TripUpdateRequestDTO;
 import com.example.trip_sheet_backend.mappers.TripResponseMapper;
@@ -51,6 +56,7 @@ import com.example.trip_sheet_backend.models.UserAccount;
 import com.example.trip_sheet_backend.response_setups.ApiResponse;
 import com.example.trip_sheet_backend.services.TripService.TripServiceImp;
 import com.example.trip_sheet_backend.services.TripService.TripLocationService;
+import com.example.trip_sheet_backend.services.TripSosService;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.transaction.annotation.Transactional;
@@ -63,10 +69,82 @@ public class TripController {
 
   private final TripServiceImp tripServiceImp;
   private final TripLocationService tripLocationService;
+  private final TripSosService tripSosService;
 
-  public TripController(TripServiceImp tripServiceImp, TripLocationService tripLocationService) {
+  public TripController(
+      TripServiceImp tripServiceImp,
+      TripLocationService tripLocationService,
+      TripSosService tripSosService) {
     this.tripServiceImp = tripServiceImp;
     this.tripLocationService = tripLocationService;
+    this.tripSosService = tripSosService;
+  }
+
+  @PreAuthorize("isAuthenticated()")
+  @PostMapping("/{id}/sos")
+  public ResponseEntity<ApiResponse<TripSosResponseDTO>> triggerSosFromApp(
+      @PathVariable UUID id,
+      @RequestBody TripSosRequestDTO request,
+      HttpServletRequest httpRequest) {
+    try {
+      UUID userId = (UUID) httpRequest.getAttribute("createdBy");
+      TripSosResponseDTO response = TripSosResponseDTO.from(
+          tripSosService.triggerFromApp(id, userId, request));
+      return ResponseEntity.ok(new ApiResponse<>(true, "SOS alert recorded", response));
+    } catch (IllegalArgumentException ex) {
+      return ResponseEntity.badRequest().body(new ApiResponse<>(false, ex.getMessage(), null));
+    }
+  }
+
+  @PreAuthorize("hasAuthority('CAN_UPDATE_TRIP') or hasRole('GUEST') or hasRole('SUPER_ADMIN')")
+  @PostMapping("/{id}/sos/resolve")
+  public ResponseEntity<ApiResponse<TripSosResolutionResponseDTO>> resolveSos(
+      @PathVariable UUID id,
+      @Valid @RequestBody(required = false) TripSosResolveRequestDTO request,
+      HttpServletRequest httpRequest) {
+    try {
+      UUID userId = (UUID) httpRequest.getAttribute("createdBy");
+      UUID tenantId = (UUID) httpRequest.getAttribute("tenantId");
+      UserAccount user = (UserAccount) httpRequest.getAttribute("user");
+      String role = user != null && user.getRole() != null ? user.getRole().getName() : null;
+      boolean superAdmin = Boolean.TRUE.equals(httpRequest.getAttribute("isSuperAdmin"));
+      TripSosResolutionResponseDTO response = tripSosService.resolveFromAuthenticatedUser(
+          id, userId, tenantId, role, superAdmin, request);
+      return ResponseEntity.ok(new ApiResponse<>(true, "SOS alert resolved", response));
+    } catch (AccessDeniedException ex) {
+      return ResponseEntity.status(403).body(new ApiResponse<>(false, ex.getMessage(), null));
+    } catch (IllegalArgumentException ex) {
+      return ResponseEntity.badRequest().body(new ApiResponse<>(false, ex.getMessage(), null));
+    }
+  }
+
+  @PreAuthorize("permitAll()")
+  @PostMapping("/{id}/sos/resolve/guest")
+  public ResponseEntity<ApiResponse<TripSosResolutionResponseDTO>> resolveSosFromEmailLink(
+      @PathVariable UUID id,
+      @Valid @RequestBody TripSosResolveRequestDTO request) {
+    try {
+      TripSosResolutionResponseDTO response = tripSosService.resolveFromEmailLink(id, request);
+      return ResponseEntity.ok(new ApiResponse<>(true, "SOS alert resolved", response));
+    } catch (AccessDeniedException ex) {
+      return ResponseEntity.status(403).body(new ApiResponse<>(false, ex.getMessage(), null));
+    } catch (IllegalArgumentException ex) {
+      return ResponseEntity.badRequest().body(new ApiResponse<>(false, ex.getMessage(), null));
+    }
+  }
+
+  @PreAuthorize("permitAll()")
+  @PostMapping("/{id}/sos/guest")
+  public ResponseEntity<ApiResponse<TripSosResponseDTO>> triggerSosFromEmailLink(
+      @PathVariable UUID id,
+      @RequestBody TripSosRequestDTO request) {
+    try {
+      TripSosResponseDTO response = TripSosResponseDTO.from(
+          tripSosService.triggerFromEmailLink(id, request));
+      return ResponseEntity.ok(new ApiResponse<>(true, "SOS alert recorded", response));
+    } catch (IllegalArgumentException ex) {
+      return ResponseEntity.badRequest().body(new ApiResponse<>(false, ex.getMessage(), null));
+    }
   }
 
   @PostMapping("/{id}/location")
@@ -794,11 +872,22 @@ public class TripController {
   @PreAuthorize("hasRole('ADMIN')")
   @GetMapping("/count")
   public ResponseEntity<ApiResponse<TripCountResponseDto>> getTripCounts(
-      @RequestParam UUID tenantId,
       @RequestParam Long startDate,
-      @RequestParam Long endDate) {
+      @RequestParam Long endDate,
+      @RequestParam(required = false) UUID organisationId,
+      @RequestParam(required = false) UUID vendorId,
+      @RequestParam(required = false) UUID driverId,
+      @RequestParam(required = false) UUID vehicleId,
+      HttpServletRequest request) {
+    UUID tenantId = (UUID) request.getAttribute("tenantId");
+    if (tenantId == null) {
+      return ResponseEntity.status(401)
+          .body(new ApiResponse<>(false, "Tenant not found in token", null));
+    }
+
     try {
-      TripCountResponseDto counts = tripServiceImp.getTripCounts(tenantId, startDate, endDate);
+      TripCountResponseDto counts = tripServiceImp.getTripCounts(
+          tenantId, startDate, endDate, organisationId, vendorId, driverId, vehicleId);
       return ResponseEntity.ok(new ApiResponse<>(true, "Trip counts fetched successfully", counts));
     } catch (IllegalArgumentException ex) {
       return ResponseEntity.badRequest().body(new ApiResponse<>(false, ex.getMessage(), null));

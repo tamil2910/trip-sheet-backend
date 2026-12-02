@@ -77,6 +77,10 @@ public class Trip extends BaseModel implements TenantScoped {
   private TripStatus tripStatus;
 
   @Enumerated(EnumType.STRING)
+  @Column(name = "sos_previous_trip_status")
+  private TripStatus sosPreviousTripStatus;
+
+  @Enumerated(EnumType.STRING)
   @Column(name = "trip_category", nullable = false)
   private TripCategory tripCategory = TripCategory.RAC;
 
@@ -175,7 +179,7 @@ public class Trip extends BaseModel implements TenantScoped {
       CREATED, REQUESTING, CONFIRMED, ALLOTTED,
       DISPATCHED, ARRIVED, STARTED, COMPLETED,
       CLOSED, CANCELLED, FAILED, NO_SHOW, EXPIRED, VENDOR_CANCELLED, 
-      DRIVER_ACCEPTED, DRIVER_REJECTED, REALLOCATED
+      DRIVER_ACCEPTED, DRIVER_REJECTED, REALLOCATED, SOS
   }
 
   public enum TripType {

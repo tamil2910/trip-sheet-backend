@@ -1,0 +1,20 @@
+CREATE TABLE IF NOT EXISTS trip_sos_events (
+  id BINARY(16) NOT NULL PRIMARY KEY,
+  trip_id BINARY(16) NOT NULL,
+  passenger_id BINARY(16) NOT NULL,
+  triggered_at BIGINT NOT NULL,
+  latitude DOUBLE NULL,
+  longitude DOUBLE NULL,
+  trigger_source VARCHAR(32) NOT NULL,
+  created_at BIGINT NULL,
+  updated_at BIGINT NULL,
+  deleted_at BIGINT NULL,
+  created_by VARCHAR(255) NULL,
+  updated_by VARCHAR(255) NULL,
+  deleted_by VARCHAR(255) NULL,
+  is_deleted BIT(1) NULL DEFAULT b'0',
+  CONSTRAINT fk_trip_sos_event_trip FOREIGN KEY (trip_id) REFERENCES trips(id),
+  CONSTRAINT fk_trip_sos_event_passenger FOREIGN KEY (passenger_id) REFERENCES people_tenant(id),
+  INDEX idx_trip_sos_event_trip_triggered (trip_id, triggered_at),
+  INDEX idx_trip_sos_event_passenger (passenger_id)
+);

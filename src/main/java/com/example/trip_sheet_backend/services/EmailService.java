@@ -252,6 +252,16 @@ public class EmailService {
         return value == null || value.isBlank() ? "participant" : value;
     }
 
+    public void sendTripSosLink(String toEmail, String passengerName, String tripCode, String sosLink) {
+        String tripLabel = tripCode == null || tripCode.isBlank() ? "your trip" : "trip " + tripCode;
+        sendPlainTextEmail(toEmail, "Emergency SOS link for " + tripLabel,
+                "Hello " + safeName(passengerName)
+                        + ",\n\nUse your personal emergency SOS link for " + tripLabel + ":\n"
+                        + sosLink
+                        + "\n\nThis link identifies you as the passenger who triggered the alert. "
+                        + "If your device allows it, the SOS page can also share your current location.\n\nTrip Sheet Team");
+    }
+
     public void sendTripFeedbackEmail(String toEmail, String passengerName, String feedbackLink) {
         if (toEmail == null || toEmail.isBlank()) {
             throw new RuntimeException("Recipient email is required");

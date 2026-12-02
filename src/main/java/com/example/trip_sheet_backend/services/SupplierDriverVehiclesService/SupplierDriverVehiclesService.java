@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Locale;
 import java.time.Instant;
 import java.util.HashSet;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
@@ -78,16 +79,46 @@ public class SupplierDriverVehiclesService {
       throw new RuntimeException("Current vendor not found in token");
     }
 
-    Tenant partnerVendor = vendorPartnerRepository
-        .findByPrimaryVendorAndPartnerVendor(primaryVendor, resolvePartnerVendor(body.getPartnerVendorId()))
-        .filter(partner -> !Boolean.TRUE.equals(partner.getIsDeleted()))
-        .map(VendorPartner::getPartnerVendor)
-        .orElseThrow(() -> new RuntimeException("Vendor partner relationship not found"));
+    Tenant requestedPartnerVendor = resolvePartnerVendor(body.getPartnerVendorId());
+    boolean isAttachedWithVendor = Boolean.TRUE.equals(body.getIsAttachedWithVendor());
+    Tenant entryPrimaryVendor = primaryVendor;
+    Tenant partnerVendor = requestedPartnerVendor;
+
+    Optional<VendorPartner> relationship = vendorPartnerRepository
+        .findByPrimaryVendorAndPartnerVendor(primaryVendor, requestedPartnerVendor)
+        .filter(partner -> !Boolean.TRUE.equals(partner.getIsDeleted()));
+    if (isAttachedWithVendor) {
+      VendorPartner attachedRelationship = relationship
+          .filter(partner -> Boolean.TRUE.equals(partner.getIsAssociateSupplier()))
+          .filter(partner -> !Boolean.FALSE.equals(partner.getIsActive()))
+          .or(() -> vendorPartnerRepository
+              .findByPrimaryVendorAndPartnerVendor(requestedPartnerVendor, primaryVendor)
+              .filter(partner -> !Boolean.TRUE.equals(partner.getIsDeleted()))
+              .filter(partner -> Boolean.TRUE.equals(partner.getIsAssociateSupplier()))
+              .filter(partner -> !Boolean.FALSE.equals(partner.getIsActive()))
+          )
+          .orElseThrow(() -> new RuntimeException(
+              "An active associate supplier relationship is required for attached resources"));
+      entryPrimaryVendor = attachedRelationship.getPrimaryVendor();
+      partnerVendor = attachedRelationship.getPartnerVendor();
+    } else {
+      relationship.orElseThrow(() -> new RuntimeException("Vendor partner relationship not found"));
+    }
+
+    if ((body.getStartDate() == null) != (body.getEndDate() == null)) {
+      throw new RuntimeException("startDate and endDate must be provided together");
+    }
+    if (body.getStartDate() != null && body.getStartDate() > body.getEndDate()) {
+      throw new RuntimeException("endDate must be greater than or equal to startDate");
+    }
 
     SupplierDriverVehicles entry = new SupplierDriverVehicles();
-    entry.setPrimaryVendor(primaryVendor);
+    entry.setPrimaryVendor(entryPrimaryVendor);
     entry.setPartnerVendor(partnerVendor);
     entry.setType(body.getType());
+    entry.setIsAttachedWithVendor(isAttachedWithVendor);
+    entry.setStartDate(body.getStartDate());
+    entry.setEndDate(body.getEndDate());
 
     if (body.getType() == SupplierDriverVehicles.Type.DRIVER) {
       String driverName = requireText(body.getDriverName(), "Driver name is required");
@@ -96,20 +127,20 @@ public class SupplierDriverVehiclesService {
       phone = phone.trim();
       email = email.trim().toLowerCase(Locale.ROOT);
       if (repository.existsByPrimaryVendor_IdAndPartnerVendor_IdAndPhone(
-              primaryVendor.getId(), partnerVendor.getId(), phone)
+              entryPrimaryVendor.getId(), partnerVendor.getId(), phone)
           || repository.existsByPrimaryVendor_IdAndPartnerVendor_IdAndEmailIgnoreCase(
-              primaryVendor.getId(), partnerVendor.getId(), email)) {
+              entryPrimaryVendor.getId(), partnerVendor.getId(), email)) {
         throw new RuntimeException("A driver with this phone or email already exists for this partner");
       }
       entry.setDriverName(driverName.trim());
       entry.setPhone(phone);
       entry.setEmail(email);
-      entry.setDriver(resolveOrCreateDriver(entry, primaryVendor, createdBy));
+      entry.setDriver(resolveOrCreateDriver(entry, entryPrimaryVendor, createdBy));
     } else {
       String vehicleNumber = requireText(body.getVehicleNumber(), "Vehicle number is required")
           .trim().toUpperCase(Locale.ROOT);
       if (repository.existsByPrimaryVendor_IdAndPartnerVendor_IdAndVehicleNumberIgnoreCase(
-          primaryVendor.getId(), partnerVendor.getId(), vehicleNumber)) {
+          entryPrimaryVendor.getId(), partnerVendor.getId(), vehicleNumber)) {
         throw new RuntimeException("A vehicle with this number already exists for this partner");
       }
       entry.setVehicleNumber(vehicleNumber);

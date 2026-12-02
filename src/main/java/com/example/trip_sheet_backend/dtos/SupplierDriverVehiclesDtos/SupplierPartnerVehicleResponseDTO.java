@@ -18,10 +18,14 @@ public class SupplierPartnerVehicleResponseDTO {
     private UUID partnerVendorId;
     private String vehicleNumber;
     private UUID vehicleTypeId;
+    private Boolean isAttachedWithVendor;
+    private Long startDate;
+    private Long endDate;
 
     public static SupplierPartnerVehicleResponseDTO fromEntity(SupplierDriverVehicles entry) {
         return new SupplierPartnerVehicleResponseDTO(entry.getId(), entry.getPrimaryVendor().getId(),
                 entry.getPartnerVendor().getId(), entry.getVehicleNumber(),
-                entry.getVehicleType() == null ? null : entry.getVehicleType().getId());
+                entry.getVehicleType() == null ? null : entry.getVehicleType().getId(),
+                entry.getIsAttachedWithVendor(), entry.getStartDate(), entry.getEndDate());
     }
 }

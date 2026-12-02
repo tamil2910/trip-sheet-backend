@@ -70,6 +70,7 @@ import com.example.trip_sheet_backend.models.Vehicle;
 import com.example.trip_sheet_backend.models.VehicleType;
 import com.example.trip_sheet_backend.services.TripBillingService.TripBillingService;
 import com.example.trip_sheet_backend.services.TripFeedbackService;
+import com.example.trip_sheet_backend.services.TripSosService;
 import com.example.trip_sheet_backend.services.RailwayBucketStorageService;
 import com.example.trip_sheet_backend.services.TripService.TripCompletionWorkflowService;
 import com.example.trip_sheet_backend.repositories.DriverRepository;
@@ -123,6 +124,7 @@ public class TripServiceImp extends BaseServiceImp<Trip, UUID> implements TripSe
     private final VendorDelegationHistoryRepository vendorDelegationHistoryRepository;
     private final VendorOrganisationRepository vendorOrganisationRepository;
     private final TripFeedbackService tripFeedbackService;
+    private final TripSosService tripSosService;
     private final TripBillingService tripBillingService;
     private final TripCompletionWorkflowService tripCompletionWorkflowService;
     private final UniqueCodeGeneratorService uniqueCodeGeneratorService;
@@ -154,7 +156,8 @@ public class TripServiceImp extends BaseServiceImp<Trip, UUID> implements TripSe
       TripCompletionWorkflowService tripCompletionWorkflowService,
       UniqueCodeGeneratorService uniqueCodeGeneratorService,
       TripRealtimePublisher tripRealtimePublisher,
-      RailwayBucketStorageService bucketStorage) {
+       RailwayBucketStorageService bucketStorage,
+       TripSosService tripSosService) {
     super(repository);
     this.repository = repository;
     this.tenantRepository = tenantRepository;
@@ -172,6 +175,7 @@ public class TripServiceImp extends BaseServiceImp<Trip, UUID> implements TripSe
     this.vendorDelegationHistoryRepository = vendorDelegationHistoryRepository;
     this.vendorOrganisationRepository = vendorOrganisationRepository;
     this.tripFeedbackService = tripFeedbackService;
+    this.tripSosService = tripSosService;
     this.tripBillingService = tripBillingService;
     this.tripCompletionWorkflowService = tripCompletionWorkflowService;
     this.uniqueCodeGeneratorService = uniqueCodeGeneratorService;
@@ -193,7 +197,7 @@ public class TripServiceImp extends BaseServiceImp<Trip, UUID> implements TripSe
         driverRepository, vehicleRepository, customFieldRepository, labelRepository, dispatchCenterRepository,
         tripSummaryRepository, driverTenantMappingRepository, vendorDelegationHistoryRepository,
         vendorOrganisationRepository, tripFeedbackService, tripBillingService, tripCompletionWorkflowService,
-        uniqueCodeGeneratorService, tripRealtimePublisher, null);
+        uniqueCodeGeneratorService, tripRealtimePublisher, null, null);
   }
 
 @Override
@@ -419,16 +423,16 @@ public Trip createTrip(TripCreateRequestDTO createTripDto, Tenant tenant, UUID c
     }
   }
 
+  Trip savedTrip;
   if (trip.getTripType() == Trip.TripType.MULTI_DAY) {
-    return createMultiDayTrips(trip);
+    savedTrip = createMultiDayTrips(trip);
+  } else if (trip.getTripType() == Trip.TripType.RECURRING) {
+    savedTrip = createRecurringTrips(trip);
+  } else {
+    savedTrip = repository.save(trip);
+    tripRealtimePublisher.publishCreated(savedTrip);
   }
-
-  if (trip.getTripType() == Trip.TripType.RECURRING) {
-    return createRecurringTrips(trip);
-  }
-
-  Trip savedTrip = repository.save(trip);
-  tripRealtimePublisher.publishCreated(savedTrip);
+  tripSosService.sendAccessLinksForTrip(savedTrip.getId());
   return savedTrip;
 }
 
@@ -2786,15 +2790,18 @@ private void syncCurrentDelegationStatus(Trip trip) {
 }
 
 @Override
-public TripCountResponseDto getTripCounts(UUID tenantId, Long startDate, Long endDate) {
+public TripCountResponseDto getTripCounts(
+    UUID tenantId, Long startDate, Long endDate,
+    UUID organisationId, UUID vendorId, UUID driverId, UUID vehicleId) {
   if (tenantId == null || startDate == null || endDate == null || startDate > endDate) {
     throw new IllegalArgumentException("tenantId and a valid startDate/endDate range are required");
   }
 
-  long totalTrips = repository.countByTenant_IdAndStartDateBetweenAndIsDeletedFalse(
-      tenantId, startDate, endDate);
-  long completedTrips = repository.countByTenant_IdAndStartDateBetweenAndIsDeletedFalseAndTripStatus(
-      tenantId, startDate, endDate, Trip.TripStatus.COMPLETED);
+  long totalTrips = repository.countTripsForAnalysis(
+      tenantId, startDate, endDate, organisationId, vendorId, driverId, vehicleId);
+  long completedTrips = repository.countCompletedTripsForAnalysis(
+      tenantId, startDate, endDate, Trip.TripStatus.COMPLETED,
+      organisationId, vendorId, driverId, vehicleId);
 
   return new TripCountResponseDto(totalTrips, completedTrips, tenantId, startDate, endDate);
 }

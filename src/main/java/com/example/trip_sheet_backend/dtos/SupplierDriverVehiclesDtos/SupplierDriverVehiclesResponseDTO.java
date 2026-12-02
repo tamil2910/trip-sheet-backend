@@ -25,6 +25,9 @@ public class SupplierDriverVehiclesResponseDTO {
   private UUID driverId;
   private String vehicleNumber;
   private UUID vehicleTypeId;
+  private Boolean isAttachedWithVendor;
+  private Long startDate;
+  private Long endDate;
 
   public static SupplierDriverVehiclesResponseDTO fromEntity(SupplierDriverVehicles entity) {
     return new SupplierDriverVehiclesResponseDTO(
@@ -37,7 +40,10 @@ public class SupplierDriverVehiclesResponseDTO {
         entity.getEmail(),
         entity.getDriver() == null ? null : entity.getDriver().getId(),
         entity.getVehicleNumber(),
-        entity.getVehicleType() == null ? null : entity.getVehicleType().getId()
+        entity.getVehicleType() == null ? null : entity.getVehicleType().getId(),
+        entity.getIsAttachedWithVendor(),
+        entity.getStartDate(),
+        entity.getEndDate()
     );
   }
 }

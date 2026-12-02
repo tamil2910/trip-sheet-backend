@@ -77,6 +77,9 @@ CREATE TABLE IF NOT EXISTS vendor_partner_driver_vehicles (
   driver_id BINARY(16) NULL,
   vehicle_number VARCHAR(255) NULL,
   vehicle_type_id BINARY(16) NULL,
+  is_attached_with_vendor BOOLEAN NOT NULL DEFAULT FALSE,
+  start_date BIGINT NULL,
+  end_date BIGINT NULL,
   PRIMARY KEY (id),
   INDEX idx_vpdv_primary_partner (primary_vendor_id, partner_vendor_id),
   UNIQUE KEY uq_vpdv_primary_partner_phone (primary_vendor_id, partner_vendor_id, phone),
@@ -719,6 +722,76 @@ CREATE TABLE IF NOT EXISTS trip_location_updates (
   CONSTRAINT fk_trip_location_trip FOREIGN KEY (trip_id) REFERENCES trips (id)
 );
 
+CREATE TABLE IF NOT EXISTS trip_sos_events (
+  id BINARY(16) NOT NULL,
+  trip_id BINARY(16) NOT NULL,
+  passenger_id BINARY(16) NOT NULL,
+  triggered_at BIGINT NOT NULL,
+  resolved_at BIGINT NULL,
+  resolved_by_user_id BINARY(16) NULL,
+  resolved_by_passenger_id BINARY(16) NULL,
+  resolution_reason VARCHAR(1000) NULL,
+  resolution_source VARCHAR(32) NULL,
+  latitude DOUBLE NULL,
+  longitude DOUBLE NULL,
+  trigger_source VARCHAR(32) NOT NULL,
+  created_at BIGINT NULL,
+  updated_at BIGINT NULL,
+  deleted_at BIGINT NULL,
+  created_by VARCHAR(255) NULL,
+  updated_by VARCHAR(255) NULL,
+  deleted_by VARCHAR(255) NULL,
+  is_deleted BIT(1) NULL DEFAULT b'0',
+  PRIMARY KEY (id),
+  INDEX idx_trip_sos_event_trip_triggered (trip_id, triggered_at),
+  INDEX idx_trip_sos_event_passenger (passenger_id),
+  CONSTRAINT fk_trip_sos_event_trip FOREIGN KEY (trip_id) REFERENCES trips (id),
+  CONSTRAINT fk_trip_sos_event_passenger FOREIGN KEY (passenger_id) REFERENCES people_tenant (id)
+);
+
+SET @trip_sos_previous_status_exists := (
+  SELECT COUNT(*)
+  FROM information_schema.columns
+  WHERE table_schema = DATABASE()
+    AND table_name = 'trips'
+    AND column_name = 'sos_previous_trip_status'
+);
+SET @trip_sos_previous_status_sql := IF(
+  @trip_sos_previous_status_exists = 0,
+  'ALTER TABLE trips ADD COLUMN sos_previous_trip_status VARCHAR(32) NULL',
+  'SELECT 1'
+);
+PREPARE trip_sos_previous_status_statement FROM @trip_sos_previous_status_sql;
+EXECUTE trip_sos_previous_status_statement;
+DEALLOCATE PREPARE trip_sos_previous_status_statement;
+
+SET @trip_sos_resolution_fields_exists := (
+  SELECT COUNT(*)
+  FROM information_schema.columns
+  WHERE table_schema = DATABASE()
+    AND table_name = 'trip_sos_events'
+    AND column_name IN (
+      'resolved_at',
+      'resolved_by_user_id',
+      'resolved_by_passenger_id',
+      'resolution_reason',
+      'resolution_source'
+    )
+);
+SET @trip_sos_resolution_fields_sql := IF(
+  @trip_sos_resolution_fields_exists = 5,
+  'SELECT 1',
+  'ALTER TABLE trip_sos_events
+    ADD COLUMN resolved_at BIGINT NULL,
+    ADD COLUMN resolved_by_user_id BINARY(16) NULL,
+    ADD COLUMN resolved_by_passenger_id BINARY(16) NULL,
+    ADD COLUMN resolution_reason VARCHAR(1000) NULL,
+    ADD COLUMN resolution_source VARCHAR(32) NULL'
+);
+PREPARE trip_sos_resolution_fields_statement FROM @trip_sos_resolution_fields_sql;
+EXECUTE trip_sos_resolution_fields_statement;
+DEALLOCATE PREPARE trip_sos_resolution_fields_statement;
+
 CREATE TABLE IF NOT EXISTS rate_card_packages (
   id BINARY(16) NOT NULL,
   created_at BIGINT NULL,
@@ -954,6 +1027,86 @@ CREATE TABLE IF NOT EXISTS transport_routes (
     CONSTRAINT fk_transport_route_organisation FOREIGN KEY (organisation_id) REFERENCES tenants (id),
     CONSTRAINT fk_transport_route_shift FOREIGN KEY (shift_id) REFERENCES shifts (id)
 );
+
+-- Feedback form fields are added conditionally because the feedback table is part of
+-- the application's existing database baseline and may not exist in every deployment.
+SET @trip_feedback_table_exists := (
+  SELECT COUNT(*) FROM information_schema.tables
+  WHERE table_schema = DATABASE() AND table_name = 'trip_feedbacks'
+);
+SET @trip_feedback_column_exists := (
+  SELECT COUNT(*) FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'trip_feedbacks'
+    AND column_name = 'driver_professionalism_rating'
+);
+SET @trip_feedback_column_sql := IF(@trip_feedback_table_exists = 0 OR @trip_feedback_column_exists > 0,
+  'SELECT 1', 'ALTER TABLE trip_feedbacks ADD COLUMN driver_professionalism_rating INT NULL');
+PREPARE trip_feedback_column_statement FROM @trip_feedback_column_sql;
+EXECUTE trip_feedback_column_statement;
+DEALLOCATE PREPARE trip_feedback_column_statement;
+
+SET @trip_feedback_column_exists := (
+  SELECT COUNT(*) FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'trip_feedbacks'
+    AND column_name = 'punctuality_rating'
+);
+SET @trip_feedback_column_sql := IF(@trip_feedback_table_exists = 0 OR @trip_feedback_column_exists > 0,
+  'SELECT 1', 'ALTER TABLE trip_feedbacks ADD COLUMN punctuality_rating INT NULL');
+PREPARE trip_feedback_column_statement FROM @trip_feedback_column_sql;
+EXECUTE trip_feedback_column_statement;
+DEALLOCATE PREPARE trip_feedback_column_statement;
+
+SET @trip_feedback_column_exists := (
+  SELECT COUNT(*) FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'trip_feedbacks'
+    AND column_name = 'recommendation'
+);
+SET @trip_feedback_column_sql := IF(@trip_feedback_table_exists = 0 OR @trip_feedback_column_exists > 0,
+  'SELECT 1', 'ALTER TABLE trip_feedbacks ADD COLUMN recommendation VARCHAR(10) NULL');
+PREPARE trip_feedback_column_statement FROM @trip_feedback_column_sql;
+EXECUTE trip_feedback_column_statement;
+DEALLOCATE PREPARE trip_feedback_column_statement;
+
+SET @trip_feedback_column_exists := (
+  SELECT COUNT(*) FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'trip_feedbacks'
+    AND column_name = 'suggestions'
+);
+SET @trip_feedback_column_sql := IF(@trip_feedback_table_exists = 0 OR @trip_feedback_column_exists > 0,
+  'SELECT 1', 'ALTER TABLE trip_feedbacks ADD COLUMN suggestions VARCHAR(2000) NULL');
+PREPARE trip_feedback_column_statement FROM @trip_feedback_column_sql;
+EXECUTE trip_feedback_column_statement;
+DEALLOCATE PREPARE trip_feedback_column_statement;
+
+SET @trip_feedback_nullable_columns := (
+  SELECT COUNT(*)
+  FROM information_schema.columns
+  WHERE table_schema = DATABASE()
+    AND table_name = 'trip_feedbacks'
+    AND column_name IN (
+      'driver_behaviour_rating',
+      'driver_cleanliness_rating',
+      'vehicle_condition_rating',
+      'executed_vendor_id',
+      'origin_vendor_id',
+      'organisation_id'
+    )
+    AND is_nullable = 'NO'
+);
+SET @trip_feedback_nullable_sql := IF(
+  @trip_feedback_table_exists = 0 OR @trip_feedback_nullable_columns = 0,
+  'SELECT 1',
+  'ALTER TABLE trip_feedbacks
+    MODIFY COLUMN driver_behaviour_rating INT NULL,
+    MODIFY COLUMN driver_cleanliness_rating INT NULL,
+    MODIFY COLUMN vehicle_condition_rating INT NULL,
+    MODIFY COLUMN executed_vendor_id BINARY(16) NULL,
+    MODIFY COLUMN origin_vendor_id BINARY(16) NULL,
+    MODIFY COLUMN organisation_id BINARY(16) NULL'
+);
+PREPARE trip_feedback_nullable_statement FROM @trip_feedback_nullable_sql;
+EXECUTE trip_feedback_nullable_statement;
+DEALLOCATE PREPARE trip_feedback_nullable_statement;
 
 CREATE TABLE IF NOT EXISTS transport_requests (
     id BINARY(16) NOT NULL,

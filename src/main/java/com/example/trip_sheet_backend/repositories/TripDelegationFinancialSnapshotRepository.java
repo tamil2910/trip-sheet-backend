@@ -15,6 +15,7 @@ import org.springframework.data.repository.query.Param;
 import com.example.trip_sheet_backend.common.repositories.BaseRepository;
 import com.example.trip_sheet_backend.models.TripDelegationFinancialSnapshot;
 import com.example.trip_sheet_backend.models.TripDelegationFinancialSnapshot.CalculationStatus;
+import com.example.trip_sheet_backend.models.Trip;
 
 public interface TripDelegationFinancialSnapshotRepository
     extends BaseRepository<TripDelegationFinancialSnapshot, UUID> {
@@ -63,6 +64,38 @@ public interface TripDelegationFinancialSnapshotRepository
       @Param("startDate") Long startDate,
       @Param("endDate") Long endDate,
       @Param("status") CalculationStatus status);
+
+  @Query("""
+      select count(distinct s.delegationHistory.trip.id) as tripCount,
+             coalesce(sum(s.retainedAmount), 0) as totalRevenue
+      from TripDelegationFinancialSnapshot s
+      where s.reportingVendor.id = :vendorId
+        and s.tripStartDate between :startDate and :endDate
+        and s.calculationStatus = :status
+        and s.isDeleted = false
+        and s.delegationHistory.isDeleted = false
+        and s.retainedAmount is not null
+        and s.delegationHistory.trip.tripStatus = :tripStatus
+        and (:organisationId is null or s.delegationHistory.trip.organisation.id = :organisationId)
+        and (:tripVendorId is null or s.delegationHistory.trip.vendor.id = :tripVendorId)
+        and (:driverId is null or s.delegationHistory.trip.driver.id = :driverId)
+        and (:vehicleId is null or s.delegationHistory.trip.vehicle.id = :vehicleId)
+      """)
+  DelegatedRevenueTotals summarizeRetainedRevenue(
+      @Param("vendorId") UUID vendorId,
+      @Param("startDate") Long startDate,
+      @Param("endDate") Long endDate,
+      @Param("tripStatus") Trip.TripStatus tripStatus,
+      @Param("organisationId") UUID organisationId,
+      @Param("tripVendorId") UUID tripVendorId,
+      @Param("driverId") UUID driverId,
+      @Param("vehicleId") UUID vehicleId,
+      @Param("status") CalculationStatus status);
+
+  interface DelegatedRevenueTotals {
+    Long getTripCount();
+    BigDecimal getTotalRevenue();
+  }
 
   interface PurchasedDutyTotals {
     Long getDutyCount();

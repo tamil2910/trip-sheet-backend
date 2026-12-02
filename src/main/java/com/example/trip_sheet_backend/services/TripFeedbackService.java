@@ -10,6 +10,8 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -94,6 +96,9 @@ public class TripFeedbackService {
 
     @Transactional(rollbackFor = Exception.class)
     public Optional<TripFeedback> submitFeedback(String feedbackToken, TripFeedbackRequestDTO request) {
+        if (request == null || request.getRecommendation() == null) {
+            throw new IllegalArgumentException("Feedback form data is required");
+        }
         if (feedbackToken == null || feedbackToken.isBlank()) {
             throw new RuntimeException("Feedback token is required");
         }
@@ -101,12 +106,15 @@ public class TripFeedbackService {
         if (!jwtTokenUtil.validateToken(feedbackToken)) {
             throw new RuntimeException("Invalid or expired feedback token");
         }
+        if (!"trip_feedback".equals(jwtTokenUtil.getTokenType(feedbackToken))) {
+            throw new RuntimeException("Invalid feedback token type");
+        }
 
         UUID tripId = parseUuid(jwtTokenUtil.getTripIdFromToken(feedbackToken), "trip_id");
         UUID passengerId = parseUuid(jwtTokenUtil.getPassengerIdFromToken(feedbackToken), "passenger_id");
-        UUID executedVendorId = parseUuid(jwtTokenUtil.getExecutedVendorIdFromToken(feedbackToken), "executed_vendor_id");
-        UUID originVendorId = parseUuid(jwtTokenUtil.getOriginVendorIdFromToken(feedbackToken), "origin_vendor_id");
-        UUID organisationId = parseUuid(jwtTokenUtil.getOrganisationIdFromToken(feedbackToken), "organisation_id");
+        UUID executedVendorId = parseOptionalUuid(jwtTokenUtil.getExecutedVendorIdFromToken(feedbackToken), "executed_vendor_id");
+        UUID originVendorId = parseOptionalUuid(jwtTokenUtil.getOriginVendorIdFromToken(feedbackToken), "origin_vendor_id");
+        UUID organisationId = parseOptionalUuid(jwtTokenUtil.getOrganisationIdFromToken(feedbackToken), "organisation_id");
 
         Trip trip = tripRepository.findById(tripId)
                 .orElseThrow(() -> new RuntimeException("Trip not found"));
@@ -135,16 +143,33 @@ public class TripFeedbackService {
         TripFeedback feedback = new TripFeedback();
         feedback.setTrip(trip);
         feedback.setPassenger(passenger);
-        feedback.setDriverBehaviourRating(request.getDriverBehaviourRating());
-        feedback.setDriverCleanlinessRating(request.getDriverCleanlinessRating());
-        feedback.setVehicleConditionRating(request.getVehicleConditionRating());
         feedback.setVehicleCleanlinessRating(request.getVehicleCleanlinessRating());
         feedback.setOverallExperienceRating(request.getOverallExperienceRating());
+        feedback.setDriverProfessionalismRating(request.getDriverProfessionalismRating());
+        feedback.setPunctualityRating(request.getPunctualityRating());
+        feedback.setRecommendation(request.getRecommendation().toUpperCase(java.util.Locale.ROOT));
+        feedback.setSuggestions(request.getSuggestions());
         feedback.setExecutedVendorId(executedVendorId);
         feedback.setOriginVendorId(originVendorId);
         feedback.setOrganisationId(organisationId);
 
         return Optional.of(tripFeedbackRepository.save(feedback));
+    }
+
+    @Transactional(readOnly = true)
+    public Page<TripFeedback> getFeedbackForPassenger(UUID userId, Pageable pageable) {
+        if (userId == null) {
+            throw new IllegalArgumentException("Authenticated passenger is required");
+        }
+        return tripFeedbackRepository.findAllVisibleToPassenger(userId, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<TripFeedback> getFeedbackForTenant(UUID tenantId, Pageable pageable) {
+        if (tenantId == null) {
+            throw new IllegalArgumentException("Tenant is required");
+        }
+        return tripFeedbackRepository.findAllVisibleToTenant(tenantId, pageable);
     }
 
     private String buildFeedbackLink(String feedbackToken) {
@@ -178,5 +203,12 @@ public class TripFeedbackService {
         } catch (Exception ex) {
             throw new RuntimeException("Invalid " + claimName + " in feedback token");
         }
+    }
+
+    private UUID parseOptionalUuid(String value, String claimName) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return parseUuid(value, claimName);
     }
 }

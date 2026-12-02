@@ -70,6 +70,15 @@ public class SupplierDriverVehicles extends BaseModel {
   @JoinColumn(name = "vehicle_type_id")
   private VehicleType vehicleType;
 
+  @Column(name = "is_attached_with_vendor", nullable = false)
+  private Boolean isAttachedWithVendor = false;
+
+  @Column(name = "start_date")
+  private Long startDate;
+
+  @Column(name = "end_date")
+  private Long endDate;
+
   public enum Type {
     DRIVER,
     VEHICLE

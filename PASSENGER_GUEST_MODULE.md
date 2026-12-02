@@ -248,5 +248,43 @@ Endpoints are restricted to the `GUEST` role via Spring Security.
 - **List response shape**: The trip list endpoint returns a paginated wrapper object with `data`, `currentPage`, `pageSize`, `currentPageCount`, `totalItems`, `totalPages`, `isFirst`, `isLast`, `hasNext`, `hasPrevious`, `page`, and `size`.
 - **Mapping table**: `passenger_organisation_tenant_mappings` should keep one row per `(user_account_id, organisation_id)` pair.
 
+## 6. Trip SOS
+
+The trip backend provides two SOS trigger routes:
+
+- `POST /trips/{tripId}/sos` for an authenticated passenger. The backend resolves the passenger using the user ID in the access token and verifies that passenger is assigned to the trip.
+- `POST /trips/{tripId}/sos/guest` for a passenger opening their personal email link. The request must include the signed `token` from that link.
+
+Both routes accept optional coordinates:
+
+```json
+{
+  "token": "required only for the guest route",
+  "latitude": 12.97,
+  "longitude": 77.59
+}
+```
+
+Coordinates may be omitted, but latitude and longitude must be supplied together. Each trigger is recorded in `trip_sos_events` with its passenger, server timestamp, source, and optional coordinates, and the trip status is changed to `SOS`. An individual email link is sent to each passenger with an email address when the trip is created. Configure its frontend base URL with `APP_TRIP_SOS_LINK_BASE` (default: `http://localhost:4200/sos`).
+
+An authenticated passenger, vendor, or organisation user with trip-update access can resolve SOS alerts using `POST /trips/{tripId}/sos/resolve` and an optional body such as `{ "reason": "Passenger is safe" }`. A passenger using the email link can use `POST /trips/{tripId}/sos/resolve/guest` with `{ "token": "<personal SOS token>", "reason": "Passenger is safe" }`. A resolution closes all unresolved SOS events for the trip, records the resolver and time, and restores the trip's status from before the first active SOS.
+
+## 7. Passenger Trip Feedback
+
+When a passenger is dropped off and the trip becomes `COMPLETED`, the backend emails each passenger a link containing a unique signed feedback token. The token scopes submission to that passenger and trip. The existing `/feedback/submit?token=...` route accepts:
+
+```json
+{
+  "overallExperienceRating": 5,
+  "driverProfessionalismRating": 5,
+  "vehicleCleanlinessRating": 4,
+  "punctualityRating": 5,
+  "recommendation": "YES",
+  "suggestions": "Optional comments"
+}
+```
+
+Ratings must be from 1 to 5; recommendation must be `YES`, `MAYBE`, or `NO`; suggestions are optional. A passenger can list their own submitted feedback using authenticated `GET /feedback/mine?page=0&size=10`. Vendor and organisation users with `CAN_READ_TRIP` can list feedback visible to their tenant using `GET /feedback?page=0&size=10`. Both list routes return paginated results and do not expose feedback outside the passenger or tenant scope.
+
 ---
 *Created: 2026-06-16*

@@ -25,6 +25,7 @@ import com.example.trip_sheet_backend.models.Role;
 import com.example.trip_sheet_backend.models.RoleGroup;
 import com.example.trip_sheet_backend.models.Tenant;
 import com.example.trip_sheet_backend.models.UserAccount;
+import com.example.trip_sheet_backend.models.VehicleType;
 import com.example.trip_sheet_backend.models.VendorPartner;
 import com.example.trip_sheet_backend.models.SupplierDriverVehicles;
 import com.example.trip_sheet_backend.repositories.DriverRepository;
@@ -139,7 +140,52 @@ class SupplierDriverVehiclesServiceTest {
     assertEquals("arun@example.com", created.getDriver().getAccount().getEmail());
     assertEquals("9876543210", created.getDriver().getAccount().getPhone());
     assertEquals("DRV-ABC123", created.getDriver().getDriverCode());
+    assertEquals(false, created.getIsAttachedWithVendor());
     verify(context.driverTenantMappingRepository).save(any(DriverTenantMapping.class));
+  }
+
+  @Test
+  void attachedResourceCreatedByPartnerIsStoredForReceivingVendor() {
+    TestContext context = context();
+    context.vendorPartnerRepository.findByPrimaryVendorAndPartnerVendor(
+        context.primaryVendor, context.partnerVendor).orElseThrow().setIsAssociateSupplier(true);
+
+    SupplierDriverVehiclesCreateRequestDTO request = new SupplierDriverVehiclesCreateRequestDTO();
+    request.setPartnerVendorId(context.primaryVendor.getId());
+    request.setType(SupplierDriverVehicles.Type.VEHICLE);
+    request.setVehicleNumber("KA01AB1234");
+    request.setVehicleTypeId(UUID.randomUUID());
+    request.setIsAttachedWithVendor(true);
+    request.setStartDate(1000L);
+    request.setEndDate(2000L);
+
+    VehicleType vehicleType = new VehicleType();
+    when(context.vehicleTypeRepository.findById(request.getVehicleTypeId()))
+        .thenReturn(Optional.of(vehicleType));
+    when(context.repository.save(any(SupplierDriverVehicles.class))).thenAnswer(saveWithId());
+
+    SupplierDriverVehicles created = context.service.create(request, context.partnerVendor, "creator-id");
+
+    assertEquals(context.primaryVendor.getId(), created.getPrimaryVendor().getId());
+    assertEquals(context.partnerVendor.getId(), created.getPartnerVendor().getId());
+    assertTrue(created.getIsAttachedWithVendor());
+    assertEquals(1000L, created.getStartDate());
+    assertEquals(2000L, created.getEndDate());
+  }
+
+  @Test
+  void rejectsAttachedResourceWithReversedValidityDates() {
+    TestContext context = context();
+    SupplierDriverVehiclesCreateRequestDTO request = new SupplierDriverVehiclesCreateRequestDTO();
+    request.setPartnerVendorId(context.partnerVendor.getId());
+    request.setType(SupplierDriverVehicles.Type.VEHICLE);
+    request.setStartDate(2000L);
+    request.setEndDate(1000L);
+
+    RuntimeException exception = assertThrows(RuntimeException.class,
+        () -> context.service.create(request, context.primaryVendor, null));
+
+    assertEquals("endDate must be greater than or equal to startDate", exception.getMessage());
   }
 
   private <T> Answer<T> saveWithId() {
@@ -178,6 +224,7 @@ class SupplierDriverVehiclesServiceTest {
     partnership.setPartnerVendor(partnerVendor);
 
     when(tenantRepository.findById(partnerVendor.getId())).thenReturn(Optional.of(partnerVendor));
+    when(tenantRepository.findById(primaryVendor.getId())).thenReturn(Optional.of(primaryVendor));
     when(vendorPartnerRepository.findByPrimaryVendorAndPartnerVendor(primaryVendor, partnerVendor))
         .thenReturn(Optional.of(partnership));
 
@@ -195,7 +242,7 @@ class SupplierDriverVehiclesServiceTest {
 
     return new TestContext(service, repository, userAccountRepository, driverRepository,
       driverTenantMappingRepository, roleRepository, roleGroupRepository, uniqueCodeGeneratorService,
-      primaryVendor, partnerVendor);
+      vehicleTypeRepository, vendorPartnerRepository, primaryVendor, partnerVendor);
   }
 
   private SupplierDriverVehiclesCreateRequestDTO driverRequest() {
@@ -216,6 +263,8 @@ class SupplierDriverVehiclesServiceTest {
       RoleRepository roleRepository,
       RoleGroupRepository roleGroupRepository,
       UniqueCodeGeneratorService uniqueCodeGeneratorService,
+      VehicleTypeRepository vehicleTypeRepository,
+      VendorPartnerRepository vendorPartnerRepository,
       Tenant primaryVendor,
       Tenant partnerVendor
   ) {}

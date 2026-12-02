@@ -59,6 +59,8 @@ public class SecurityConfig {
         // Let the CORS filter answer browser preflight requests without authentication.
         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
         .requestMatchers(HttpMethod.POST, "/trips/*/location").permitAll()
+        .requestMatchers(HttpMethod.POST, "/trips/*/sos/guest").permitAll()
+        .requestMatchers(HttpMethod.POST, "/trips/*/sos/resolve/guest").permitAll()
         .requestMatchers("/", "/auth/register", "/auth/google-signup", "/auth/login", "/ping", "/api/ping", "/auth/**", "/feedback/**", "/event-requests/**", "/event-access/**", "/event-portal/**", "/whatsapp/webhook", "/webhooks/whatsapp", "/webhooks/razorpay", "/ws/**").permitAll() // "/roles/**", "/accounts",
         .anyRequest().authenticated()
         )

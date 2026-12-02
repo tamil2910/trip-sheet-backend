@@ -31,4 +31,7 @@ public class SupplierDriverVehiclesCreateRequestDTO {
   private String email;
   private String vehicleNumber;
   private UUID vehicleTypeId;
+  private Boolean isAttachedWithVendor;
+  private Long startDate;
+  private Long endDate;
 }

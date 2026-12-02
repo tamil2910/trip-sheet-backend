@@ -43,13 +43,13 @@ public class TripFeedback extends BaseModel {
     @JoinColumn(name = "passenger_id", nullable = false)
     private PeopleTenant passenger;
 
-    @Column(name = "driver_behaviour_rating", nullable = false)
+    @Column(name = "driver_behaviour_rating")
     private Integer driverBehaviourRating;
 
-    @Column(name = "driver_cleanliness_rating", nullable = false)
+    @Column(name = "driver_cleanliness_rating")
     private Integer driverCleanlinessRating;
 
-    @Column(name = "vehicle_condition_rating", nullable = false)
+    @Column(name = "vehicle_condition_rating")
     private Integer vehicleConditionRating;
 
     @Column(name = "vehicle_cleanliness_rating", nullable = false)
@@ -58,12 +58,24 @@ public class TripFeedback extends BaseModel {
     @Column(name = "overall_experience_rating", nullable = false)
     private Integer overallExperienceRating;
 
-    @Column(name = "executed_vendor_id", nullable = false)
+    @Column(name = "driver_professionalism_rating")
+    private Integer driverProfessionalismRating;
+
+    @Column(name = "punctuality_rating")
+    private Integer punctualityRating;
+
+    @Column(name = "recommendation", length = 10)
+    private String recommendation;
+
+    @Column(name = "suggestions", length = 2000)
+    private String suggestions;
+
+    @Column(name = "executed_vendor_id")
     private UUID executedVendorId;
 
-    @Column(name = "origin_vendor_id", nullable = false)
+    @Column(name = "origin_vendor_id")
     private UUID originVendorId;
 
-    @Column(name = "organisation_id", nullable = false)
+    @Column(name = "organisation_id")
     private UUID organisationId;
 }
