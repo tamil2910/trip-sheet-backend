@@ -1049,6 +1049,17 @@ public Page<Trip> searchResourcesWithGlobalSearch(UUID tenantId, Map<String, Obj
     }
 
     if (filters != null) {
+      Object tripStatusFilter = filters.get("tripStatus");
+      if (tripStatusFilter != null && !tripStatusFilter.toString().isBlank()) {
+        try {
+          Trip.TripStatus status = tripStatusFilter instanceof Trip.TripStatus value
+              ? value
+              : Trip.TripStatus.valueOf(tripStatusFilter.toString().trim().toUpperCase(Locale.ROOT));
+          predicates.add(cb.equal(root.get("tripStatus"), status));
+        } catch (IllegalArgumentException ex) {
+          throw new IllegalArgumentException("Invalid tripStatus: " + tripStatusFilter, ex);
+        }
+      }
       try {
         Object tripCategoryFilter = filters.get("tripCategory");
         if (tripCategoryFilter != null && !tripCategoryFilter.toString().isBlank()) {
