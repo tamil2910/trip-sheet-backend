@@ -3,6 +3,7 @@ package com.example.trip_sheet_backend.controllers;
 import com.example.trip_sheet_backend.dtos.TripDtos.TripCreateRequestDTO;
 import com.example.trip_sheet_backend.dtos.TripDtos.TripResponseDTO;
 import com.example.trip_sheet_backend.dtos.TripDtos.TripUpdateRequestDTO;
+import com.example.trip_sheet_backend.dtos.PassengerDtos.LinkedPassengerResponseDto;
 import com.example.trip_sheet_backend.mappers.TripResponseMapper;
 import com.example.trip_sheet_backend.models.Tenant;
 import com.example.trip_sheet_backend.models.Trip;
@@ -18,6 +19,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -43,6 +45,28 @@ public class PassengerController {
         String uniqueCode = body == null ? null : body.get("uniqueCode");
         passengerService.linkOrganisation(user, uniqueCode);
         return ResponseEntity.ok(new ApiResponse<>(true, "Organisation linked successfully", null));
+    }
+
+    @GetMapping("/organisation/linked-passengers")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<List<LinkedPassengerResponseDto>>> getLinkedPassengers(
+            HttpServletRequest request) {
+        Tenant organisation = (Tenant) request.getAttribute("tenant");
+        List<LinkedPassengerResponseDto> passengers = passengerService.getLinkedPassengers(organisation).stream()
+                .map(LinkedPassengerResponseDto::fromMapping)
+                .toList();
+        return ResponseEntity.ok(new ApiResponse<>(true, "Linked passengers fetched successfully", passengers));
+    }
+
+    @DeleteMapping("/organisation/linked-passengers/{userId}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<Void>> unlinkPassenger(
+            HttpServletRequest request,
+            @PathVariable UUID userId) {
+        Tenant organisation = (Tenant) request.getAttribute("tenant");
+        UserAccount admin = (UserAccount) request.getAttribute("user");
+        passengerService.unlinkPassenger(organisation, userId, admin == null ? null : admin.getId());
+        return ResponseEntity.ok(new ApiResponse<>(true, "Passenger unlinked successfully", null));
     }
 
     @PostMapping("/trips")

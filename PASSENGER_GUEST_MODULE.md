@@ -57,6 +57,24 @@ This document outlines the requirements and API structure for the Passenger modu
 }
 ```
 
+### Guest Profile Organisations
+- **Endpoint**: `GET /accounts/my-profile`
+- For a `GUEST`, `user.organisations` lists active organisations linked through
+  `passenger_organisation_tenant_mappings`.
+
+### List Linked Passengers
+- **Endpoint**: `GET /passengers/organisation/linked-passengers`
+- **Access**: Organisation `ADMIN` accounts.
+- The organisation is determined from the authenticated tenant; only active passenger links for that organisation are returned.
+- Each item includes the guest account's `userId`, `username`, `email`, `phone`, `userActive`, and `linkedAt`.
+
+### Unlink Passenger
+- **Endpoint**: `DELETE /passengers/organisation/linked-passengers/{userId}`
+- **Access**: Organisation `ADMIN` accounts.
+- Deactivates only that organisation's passenger link; it does not deactivate the guest account.
+- If the unlinked organisation was the guest's current tenant, the guest switches to their most recently linked active organisation, or has no tenant context if none remain.
+- The guest can link again to reactivate the association.
+
 ## 3. Trip Management (Passenger Perspective)
 
 Guests can only manage trips they are involved in.

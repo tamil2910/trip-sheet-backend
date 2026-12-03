@@ -106,6 +106,59 @@ public class PassengerServiceImp implements PassengerService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<PassengerOrganisationTenantMapping> getLinkedPassengers(Tenant organisation) {
+        if (organisation == null || organisation.getId() == null) {
+            throw new RuntimeException("Organisation tenant is required");
+        }
+        if (organisation.getTenantType() != Tenant.TenantType.ORGANISATION) {
+            throw new RuntimeException("Only organisations can view linked passengers");
+        }
+
+        return mappingRepository
+                .findAllByOrganisation_IdAndIsActiveTrueAndIsDeletedFalseOrderByLinkedAtDesc(organisation.getId());
+    }
+
+    @Override
+    public void unlinkPassenger(Tenant organisation, UUID passengerUserId, UUID adminUserId) {
+        if (organisation == null || organisation.getId() == null) {
+            throw new RuntimeException("Organisation tenant is required");
+        }
+        if (organisation.getTenantType() != Tenant.TenantType.ORGANISATION) {
+            throw new RuntimeException("Only organisations can unlink passengers");
+        }
+        if (passengerUserId == null) {
+            throw new RuntimeException("Passenger user id is required");
+        }
+        if (adminUserId == null) {
+            throw new RuntimeException("Authenticated organisation admin not found");
+        }
+
+        PassengerOrganisationTenantMapping mapping = mappingRepository
+                .findByUserAccount_IdAndOrganisation_Id(passengerUserId, organisation.getId())
+                .filter(row -> !Boolean.TRUE.equals(row.getIsDeleted()))
+                .orElseThrow(() -> new RuntimeException("Passenger is not linked to this organisation"));
+
+        mapping.setIsActive(false);
+        mapping.setUpdatedBy(adminUserId.toString());
+        mappingRepository.save(mapping);
+
+        UserAccount passenger = mapping.getUserAccount();
+        if (passenger == null) {
+            throw new RuntimeException("Linked passenger account not found");
+        }
+        if (passenger.getTenant() != null
+                && organisation.getId().equals(passenger.getTenant().getId())) {
+            Tenant nextOrganisation = mappingRepository
+                    .findFirstByUserAccount_IdAndIsActiveTrueAndIsDeletedFalseOrderByLinkedAtDesc(passengerUserId)
+                    .map(PassengerOrganisationTenantMapping::getOrganisation)
+                    .orElse(null);
+            passenger.setTenant(nextOrganisation);
+            userAccountRepository.save(passenger);
+        }
+    }
+
+    @Override
     public Trip createPassengerTrip(TripCreateRequestDTO dto, UserAccount user) {
         Tenant organisation = requireGuestOrganisation(user);
 

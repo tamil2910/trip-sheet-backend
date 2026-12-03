@@ -32,14 +32,13 @@ import com.example.trip_sheet_backend.models.RoleGroup;
 import com.example.trip_sheet_backend.models.UserAccount;
 import com.example.trip_sheet_backend.models.Driver;
 import com.example.trip_sheet_backend.models.DriverTenantMapping;
-import com.example.trip_sheet_backend.models.PeopleTenant;
-import com.example.trip_sheet_backend.models.PeopleTenant;
+import com.example.trip_sheet_backend.models.PassengerOrganisationTenantMapping;
 import com.example.trip_sheet_backend.repositories.RoleGroupRepository;
 import com.example.trip_sheet_backend.repositories.RoleRepository;
 import com.example.trip_sheet_backend.repositories.UserAccountRepository;
 import com.example.trip_sheet_backend.repositories.DriverRepository;
 import com.example.trip_sheet_backend.repositories.DriverTenantMappingRepository;
-import com.example.trip_sheet_backend.repositories.PeopleTenantRepository;
+import com.example.trip_sheet_backend.repositories.PassengerOrganisationTenantMappingRepository;
 import com.example.trip_sheet_backend.response_setups.ApiResponse;
 import com.example.trip_sheet_backend.security.JwtTokenUtil;
 import com.example.trip_sheet_backend.services.UserAccountService.UserAccountServiceImp;
@@ -59,7 +58,7 @@ public class UserAccountController extends BaseController<UserAccount, UUID>{
   private final DriverRepository driverRepository;
   private final DriverTenantMappingRepository driverTenantMappingRepository;
   private final ObjectMapper objectMapper;
-  private final PeopleTenantRepository peopleTenantRepository;
+  private final PassengerOrganisationTenantMappingRepository passengerOrganisationTenantMappingRepository;
   private final RailwayBucketStorageService bucketStorage;
 
   @Autowired
@@ -68,13 +67,13 @@ public class UserAccountController extends BaseController<UserAccount, UUID>{
   private final JwtTokenUtil jwtTokenUtil;
   
   public UserAccountController(UserAccountServiceImp service, UserAccountRepository userAccountRepository, 
-    ModelMapper mapper, JwtTokenUtil jwtTokenUtil, RoleGroupRepository roleGroupRepository, RoleRepository roleRepository, DriverRepository driverRepository, DriverTenantMappingRepository driverTenantMappingRepository, ObjectMapper objectMapper, PeopleTenantRepository peopleTenantRepository, RailwayBucketStorageService bucketStorage) {
+    ModelMapper mapper, JwtTokenUtil jwtTokenUtil, RoleGroupRepository roleGroupRepository, RoleRepository roleRepository, DriverRepository driverRepository, DriverTenantMappingRepository driverTenantMappingRepository, ObjectMapper objectMapper, PassengerOrganisationTenantMappingRepository passengerOrganisationTenantMappingRepository, RailwayBucketStorageService bucketStorage) {
     super(service);
     this.service = service;
     this.mapper =  mapper;
     this.userAccountRepository = userAccountRepository;
     this.jwtTokenUtil = jwtTokenUtil;
-    this.peopleTenantRepository = peopleTenantRepository;
+    this.passengerOrganisationTenantMappingRepository = passengerOrganisationTenantMappingRepository;
     this.bucketStorage = bucketStorage;
     this.roleGroupRepository = roleGroupRepository;
     this.roleRepository = roleRepository;
@@ -247,21 +246,19 @@ public class UserAccountController extends BaseController<UserAccount, UUID>{
         break;
 
         case "GUEST":
-          // For GUEST role, we can just return the user data without any additional processing
           List<Map<String, Object>> guestOrgList = new ArrayList<>();
           Map<String, Object> guestData = objectMapper.convertValue(user, Map.class);
-          List<PeopleTenant> peopleTenants = peopleTenantRepository.findAllByEmailOrderByCreatedAtDesc(user.getEmail());
-          Map<String, Object> org = new HashMap<>();
-
-          if (!peopleTenants.isEmpty()) {
-            peopleTenants.stream()
-            .filter(pt -> pt.getOrganisation() != null)
-            .forEach(pt -> {
-              org.put("id", pt.getOrganisation().getId());
-              org.put("name", pt.getOrganisation().getTenantName());
-              guestOrgList.add(org);
-            });
-          }
+          List<PassengerOrganisationTenantMapping> organisationMappings =
+              passengerOrganisationTenantMappingRepository
+                  .findAllByUserAccount_IdAndIsActiveTrueAndIsDeletedFalseOrderByCreatedAtDesc(user.getId());
+          organisationMappings.stream()
+              .filter(mapping -> mapping.getOrganisation() != null)
+              .forEach(mapping -> {
+                Map<String, Object> org = new HashMap<>();
+                org.put("id", mapping.getOrganisation().getId());
+                org.put("name", mapping.getOrganisation().getTenantName());
+                guestOrgList.add(org);
+              });
           guestData.remove("tenant"); // Remove tenant from user data for security reasons
           guestData.put("organisations", guestOrgList);
           data.put("user", guestData);
