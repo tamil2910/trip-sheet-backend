@@ -2739,7 +2739,7 @@ public Trip reallotDriverVehicle(Tenant tokenTenant, UUID tokenTenantId, UserAcc
     trip.setDriver(resolveOptionalDriver(allotData.getDriverId()));
     trip.setVehicle(resolveOptionalVehicle(allotData.getVehicleId()));
     trip.setDispatchCenter(resolveOptionalDispatchCenter(allotData.getDispatchCenterId()));
-    trip.setTripStatus(Trip.TripStatus.REALLOCATED);
+    trip.setTripStatus(Trip.TripStatus.ALLOTTED);
     syncCurrentDelegationStatus(trip);
     Trip savedTrip = repository.save(trip);
     tripAttentionService.clearResolvedReasons(savedTrip);
