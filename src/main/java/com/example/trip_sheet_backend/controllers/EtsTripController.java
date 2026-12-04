@@ -34,9 +34,11 @@ import com.example.trip_sheet_backend.dtos.TripDtos.TripUpdateRequestDTO;
 import com.example.trip_sheet_backend.mappers.TripResponseMapper;
 import com.example.trip_sheet_backend.models.Tenant;
 import com.example.trip_sheet_backend.models.Trip;
+import com.example.trip_sheet_backend.models.TripAttention;
 import com.example.trip_sheet_backend.models.UserAccount;
 import com.example.trip_sheet_backend.response_setups.ApiResponse;
 import com.example.trip_sheet_backend.services.TripService.TripServiceImp;
+import com.example.trip_sheet_backend.services.TripService.TripAttentionService;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -48,12 +50,15 @@ public class EtsTripController {
 
     private final TripServiceImp tripService;
     private final EtsTripRequestValidator etsTripRequestValidator;
+    private final TripAttentionService tripAttentionService;
 
     public EtsTripController(
             TripServiceImp tripService,
-            EtsTripRequestValidator etsTripRequestValidator) {
+            EtsTripRequestValidator etsTripRequestValidator,
+            TripAttentionService tripAttentionService) {
         this.tripService = tripService;
         this.etsTripRequestValidator = etsTripRequestValidator;
+        this.tripAttentionService = tripAttentionService;
     }
 
     @PostMapping
@@ -106,6 +111,14 @@ public class EtsTripController {
         List<TripResponseDTO> data = trips.getContent().stream()
                 .map(trip -> TripResponseMapper.toDTO(trip, tenantId))
                 .toList();
+        Map<UUID, List<TripAttention.Reason>> reasonsByTrip = tripAttentionService
+                .currentReasons(trips.getContent().stream().map(Trip::getId).toList());
+        for (int index = 0; index < trips.getContent().size(); index++) {
+            Trip trip = trips.getContent().get(index);
+            List<TripAttention.Reason> reasons = reasonsByTrip.getOrDefault(trip.getId(), List.of());
+            data.get(index).setNeedsAttention(!reasons.isEmpty());
+            data.get(index).setAttentionReasons(reasons);
+        }
 
         Map<String, Object> result = new HashMap<>();
         result.put("data", data);
@@ -253,8 +266,13 @@ public class EtsTripController {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(new ApiResponse<>(false, "ETS trip not found", null));
         }
-        return ResponseEntity.ok(new ApiResponse<>(true, "ETS trip fetched successfully",
-                TripResponseMapper.toDTO(trip, tenantId)));
+        TripResponseDTO response = TripResponseMapper.toDTO(trip, tenantId);
+        List<TripAttention.Reason> reasons = tripAttentionService
+                .currentReasons(List.of(trip.getId()))
+                .getOrDefault(trip.getId(), List.of());
+        response.setNeedsAttention(!reasons.isEmpty());
+        response.setAttentionReasons(reasons);
+        return ResponseEntity.ok(new ApiResponse<>(true, "ETS trip fetched successfully", response));
     }
 
 }

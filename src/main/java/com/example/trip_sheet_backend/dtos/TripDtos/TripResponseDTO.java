@@ -5,6 +5,7 @@ import java.util.List;
 
 import com.example.trip_sheet_backend.models.DutyType.TypeAirportTransfer;
 import com.example.trip_sheet_backend.models.Trip;
+import com.example.trip_sheet_backend.models.TripAttention;
 
 import lombok.Getter;
 import lombok.Setter;
@@ -58,6 +59,9 @@ public class TripResponseDTO {
     private Long startOtp;
     private Long endOtp;
     private Boolean isManualTrip;
+
+    private Boolean needsAttention;
+    private List<TripAttention.Reason> attentionReasons;
 
     private List<TripStopResponseDTO> stops;
 }

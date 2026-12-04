@@ -1,6 +1,7 @@
 package com.example.trip_sheet_backend.services.TripService;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -18,6 +19,8 @@ import com.example.trip_sheet_backend.dtos.TripDtos.TripResponseDTO;
 import com.example.trip_sheet_backend.mappers.TripResponseMapper;
 import com.example.trip_sheet_backend.models.Tenant;
 import com.example.trip_sheet_backend.models.Trip;
+import com.example.trip_sheet_backend.models.TripAttention;
+import com.example.trip_sheet_backend.repositories.TripAttentionRepository;
 import com.example.trip_sheet_backend.repositories.TripRepository;
 
 @Service
@@ -27,10 +30,15 @@ public class TripRealtimePublisher {
 
   private final SimpMessagingTemplate messagingTemplate;
   private final TripRepository tripRepository;
+  private final TripAttentionRepository attentionRepository;
 
-  public TripRealtimePublisher(SimpMessagingTemplate messagingTemplate, TripRepository tripRepository) {
+  public TripRealtimePublisher(
+      SimpMessagingTemplate messagingTemplate,
+      TripRepository tripRepository,
+      TripAttentionRepository attentionRepository) {
     this.messagingTemplate = messagingTemplate;
     this.tripRepository = tripRepository;
+    this.attentionRepository = attentionRepository;
   }
 
   public void publishCreated(Trip trip) {
@@ -87,8 +95,19 @@ public class TripRealtimePublisher {
       return;
     }
 
+    List<TripAttention.Reason> attentionReasons = includeTripBody
+        ? attentionRepository.findAllByTrip_IdIn(List.of(trip.getId()))
+            .stream()
+            .map(TripAttention::getReason)
+            .sorted()
+            .toList()
+        : List.of();
     for (UUID tenantId : resolveAudienceTenantIds(trip)) {
       TripResponseDTO tripBody = includeTripBody ? TripResponseMapper.toDTO(trip, tenantId) : null;
+      if (tripBody != null) {
+        tripBody.setNeedsAttention(!attentionReasons.isEmpty());
+        tripBody.setAttentionReasons(attentionReasons);
+      }
       TripRealtimeEventDTO payload = new TripRealtimeEventDTO(
           eventType,
           trip.getId().toString(),

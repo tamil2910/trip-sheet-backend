@@ -73,6 +73,7 @@ import com.example.trip_sheet_backend.services.TripFeedbackService;
 import com.example.trip_sheet_backend.services.TripSosService;
 import com.example.trip_sheet_backend.services.RailwayBucketStorageService;
 import com.example.trip_sheet_backend.services.TripService.TripCompletionWorkflowService;
+import com.example.trip_sheet_backend.services.TripService.TripAttentionService;
 import com.example.trip_sheet_backend.repositories.DriverRepository;
 import com.example.trip_sheet_backend.repositories.DriverTenantMappingRepository;
 import com.example.trip_sheet_backend.repositories.DutyTypeRepository;
@@ -139,6 +140,8 @@ public class TripServiceImp extends BaseServiceImp<Trip, UUID> implements TripSe
     private VehicleTenantMappingRepository vehicleTenantMappingRepository;
     @Autowired
     private TripLocationUpdateRepository tripLocationUpdateRepository;
+    @Autowired
+    private TripAttentionService tripAttentionService;
 
     private final ModelMapper mapper;
 
@@ -597,6 +600,7 @@ public Trip updateTrip(UUID tenantId, Tenant tokenTenant, UUID tripId, TripUpdat
   }
 
   Trip savedTrip = repository.save(trip);
+  tripAttentionService.clearResolvedReasons(savedTrip);
   tripRealtimePublisher.publishUpdated(savedTrip);
   return savedTrip;
 }
@@ -861,6 +865,7 @@ public Trip allotTripToSupplier(Tenant tokenTenant, UUID tokenTenantId, UUID tri
     trip.setUpdatedBy(updatedBy.toString());
   }
   Trip savedTrip = repository.save(trip);
+  tripAttentionService.clearResolvedReasons(savedTrip);
   tripRealtimePublisher.publishUpdated(savedTrip);
   return savedTrip;
 }
@@ -2117,6 +2122,7 @@ public Trip dispatchTrip(UUID tokenTenantId, Tenant tokenTenant, UserAccount use
   trip.setTripStatus(Trip.TripStatus.DISPATCHED);
   syncCurrentDelegationStatus(trip);
   Trip savedTrip = repository.save(trip);
+  tripAttentionService.clearResolvedReasons(savedTrip);
   tripRealtimePublisher.publishUpdated(savedTrip);
   return savedTrip;
 }
@@ -2153,6 +2159,7 @@ public Trip arrivedTrip(UUID tokenTenantId, Tenant tokenTenant, UserAccount user
   trip.setTripStatus(Trip.TripStatus.ARRIVED);
   syncCurrentDelegationStatus(trip);
   Trip savedTrip = repository.save(trip);
+  tripAttentionService.clearResolvedReasons(savedTrip);
   tripRealtimePublisher.publishUpdated(savedTrip);
   return savedTrip;
 }
@@ -2178,6 +2185,7 @@ public Trip startTrip(UUID tokenTenantId, Tenant tokenTenant, UserAccount user, 
   trip.setTripStatus(Trip.TripStatus.STARTED);
   syncCurrentDelegationStatus(trip);
   Trip savedTrip = repository.save(trip);
+  tripAttentionService.clearResolvedReasons(savedTrip);
   tripRealtimePublisher.publishUpdated(savedTrip);
   return savedTrip;
 }
@@ -2209,6 +2217,7 @@ public Trip dropTrip(UUID tokenTenantId, Tenant tokenTenant, UserAccount user, U
   trip.setTripStatus(Trip.TripStatus.COMPLETED);
   syncCurrentDelegationStatus(trip);
   Trip completedTrip = repository.save(trip);
+  tripAttentionService.clearResolvedReasons(completedTrip);
   
   processAfterTripCompletion(completedTrip);
   return completedTrip;
@@ -2715,6 +2724,7 @@ public Trip allotDriverVehicle(Tenant tokenTenant, UUID tokenTenantId, UserAccou
      trip.setTripStatus(Trip.TripStatus.ALLOTTED);
      syncCurrentDelegationStatus(trip);
      Trip savedTrip = repository.save(trip);
+     tripAttentionService.clearResolvedReasons(savedTrip);
      tripRealtimePublisher.publishUpdated(savedTrip);
      return savedTrip;
 
@@ -2732,6 +2742,7 @@ public Trip reallotDriverVehicle(Tenant tokenTenant, UUID tokenTenantId, UserAcc
     trip.setTripStatus(Trip.TripStatus.REALLOCATED);
     syncCurrentDelegationStatus(trip);
     Trip savedTrip = repository.save(trip);
+    tripAttentionService.clearResolvedReasons(savedTrip);
     tripRealtimePublisher.publishUpdated(savedTrip);
     return savedTrip;
 }
@@ -2749,6 +2760,7 @@ public Trip clearTripAllotment(UUID tokenTenantId, UUID tripId, UUID updatedBy) 
       trip.setUpdatedBy(updatedBy.toString());
     }
     Trip savedTrip = repository.save(trip);
+    tripAttentionService.clearResolvedReasons(savedTrip);
     tripRealtimePublisher.publishUpdated(savedTrip);
     return savedTrip;
 }
@@ -2764,6 +2776,7 @@ public Trip cancelTrip(UUID tokenTenantId, UUID tripId, UUID updatedBy) {
       trip.setUpdatedBy(updatedBy.toString());
     }
     Trip savedTrip = repository.save(trip);
+    tripAttentionService.clearResolvedReasons(savedTrip);
     tripRealtimePublisher.publishUpdated(savedTrip);
     return savedTrip;
 }

@@ -24,6 +24,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.example.trip_sheet_backend.dtos.TripDtos.TripAllotRequestDTO;
+import com.example.trip_sheet_backend.dtos.TripDtos.TripAttentionCheckRequestDTO;
+import com.example.trip_sheet_backend.dtos.TripDtos.TripAttentionResponseDTO;
 import com.example.trip_sheet_backend.dtos.TripDtos.TripArrivedRequestDTO;
 import com.example.trip_sheet_backend.dtos.TripDtos.TripCountResponseDto;
 import com.example.trip_sheet_backend.dtos.TripDtos.TripCreateRequestDTO;
@@ -51,10 +53,12 @@ import com.example.trip_sheet_backend.mappers.TripResponseMapper;
 import com.example.trip_sheet_backend.mappers.TripSummaryResponseMapper;
 import com.example.trip_sheet_backend.models.Tenant;
 import com.example.trip_sheet_backend.models.Trip;
+import com.example.trip_sheet_backend.models.TripAttention;
 import com.example.trip_sheet_backend.models.TripSummary;
 import com.example.trip_sheet_backend.models.UserAccount;
 import com.example.trip_sheet_backend.response_setups.ApiResponse;
 import com.example.trip_sheet_backend.services.TripService.TripServiceImp;
+import com.example.trip_sheet_backend.services.TripService.TripAttentionService;
 import com.example.trip_sheet_backend.services.TripService.TripLocationService;
 import com.example.trip_sheet_backend.services.TripSosService;
 
@@ -70,14 +74,17 @@ public class TripController {
   private final TripServiceImp tripServiceImp;
   private final TripLocationService tripLocationService;
   private final TripSosService tripSosService;
+  private final TripAttentionService tripAttentionService;
 
   public TripController(
       TripServiceImp tripServiceImp,
       TripLocationService tripLocationService,
-      TripSosService tripSosService) {
+      TripSosService tripSosService,
+      TripAttentionService tripAttentionService) {
     this.tripServiceImp = tripServiceImp;
     this.tripLocationService = tripLocationService;
     this.tripSosService = tripSosService;
+    this.tripAttentionService = tripAttentionService;
   }
 
   @PreAuthorize("isAuthenticated()")
@@ -238,7 +245,7 @@ public class TripController {
     createTripDtos.forEach(dto -> validatePickupAssignments(dto.getPassengerIds(), dto.getStops()));
 
     List<Trip> trips = tripServiceImp.createBulkTrips(createTripDtos, tokenTenant, createdBy);
-    List<TripResponseDTO> response = trips.stream().map(trip -> mapTripForViewer(trip, request)).toList();
+    List<TripResponseDTO> response = mapTripsForViewer(trips, request);
 
     return ResponseEntity.ok(
         new ApiResponse<>(true, "Bulk trips created successfully!", response)
@@ -323,9 +330,7 @@ public class TripController {
 
     Page<Trip> result = tripServiceImp.searchResourcesWithGlobalSearch(tenantId, effectiveFilters, globalSearchValues, effectivePageable);
 
-    List<TripResponseDTO> data = result.getContent().stream()
-        .map(trip -> mapTripForViewer(trip, request))
-        .toList();
+    List<TripResponseDTO> data = mapTripsForViewer(result.getContent(), request);
 
     Map<String, Object> response = new java.util.HashMap<>();
     response.put("data", data);
@@ -342,6 +347,27 @@ public class TripController {
     response.put("size", size);
 
     return ResponseEntity.ok(new ApiResponse<>(true, "Trips fetched successfully!", response));
+  }
+
+  @PreAuthorize("hasAuthority('CAN_UPDATE_TRIP')")
+  @PostMapping("/needs-attention/check")
+  public ResponseEntity<ApiResponse<List<TripAttentionResponseDTO>>> checkTripsNeedingAttention(
+      @Valid @RequestBody TripAttentionCheckRequestDTO body,
+      HttpServletRequest request) {
+    UUID tenantId = (UUID) request.getAttribute("tenantId");
+    try {
+      List<TripAttentionResponseDTO> response = tripAttentionService
+          .check(tenantId, body.getFromDate(), body.getToDate())
+          .stream()
+          .map(result -> new TripAttentionResponseDTO(
+              mapTripForViewer(result.trip(), request, result.reasons()),
+              result.reasons()))
+          .toList();
+      return ResponseEntity.ok(new ApiResponse<>(
+          true, "Trips needing attention fetched successfully", response));
+    } catch (IllegalArgumentException ex) {
+      return ResponseEntity.badRequest().body(new ApiResponse<>(false, ex.getMessage(), null));
+    }
   }
 
   private Integer parseInt(Object value, Integer defaultValue) {
@@ -458,9 +484,7 @@ public class TripController {
     UUID tenantId = (UUID) request.getAttribute("tenantId");
 
     List<Trip> trips = tripServiceImp.getParentAndChildTrips(tenantId, id);
-    List<TripResponseDTO> response = trips.stream()
-        .map(trip -> mapTripForViewer(trip, request))
-        .toList();
+    List<TripResponseDTO> response = mapTripsForViewer(trips, request);
 
     return ResponseEntity.ok(new ApiResponse<>(
         true,
@@ -743,9 +767,8 @@ public class TripController {
     if (tenant == null || tenant.getTenantType() != Tenant.TenantType.VENDOR) {
       return ResponseEntity.badRequest().body(new ApiResponse<>(false, "Only vendor tenants can view shared trips", null));
     }
-    List<TripResponseDTO> trips = tripServiceImp.findPendingSharedTrips(tenantId).stream()
-        .map(trip -> mapTripForViewer(trip, request))
-        .toList();
+    List<TripResponseDTO> trips = mapTripsForViewer(
+        tripServiceImp.findPendingSharedTrips(tenantId), request);
     return ResponseEntity.ok(new ApiResponse<>(true, "Pending shared trips fetched successfully", trips));
   }
 
@@ -839,7 +862,45 @@ public class TripController {
 
   private TripResponseDTO mapTripForViewer(Trip trip, HttpServletRequest request) {
     UUID viewerTenantId = (UUID) request.getAttribute("tenantId");
-    return TripResponseMapper.toDTO(trip, viewerTenantId);
+    TripResponseDTO response = TripResponseMapper.toDTO(trip, viewerTenantId);
+    List<TripAttention.Reason> reasons =
+        tripAttentionService.currentReasons(List.of(trip.getId()))
+            .getOrDefault(trip.getId(), List.of());
+    applyAttention(response, reasons);
+    return response;
+  }
+
+  private TripResponseDTO mapTripForViewer(
+      Trip trip,
+      HttpServletRequest request,
+      List<TripAttention.Reason> reasons) {
+    TripResponseDTO response = TripResponseMapper.toDTO(
+        trip, (UUID) request.getAttribute("tenantId"));
+    applyAttention(response, reasons);
+    return response;
+  }
+
+  private List<TripResponseDTO> mapTripsForViewer(List<Trip> trips, HttpServletRequest request) {
+    UUID viewerTenantId = (UUID) request.getAttribute("tenantId");
+    List<TripResponseDTO> responses = trips.stream()
+        .map(trip -> TripResponseMapper.toDTO(trip, viewerTenantId))
+        .toList();
+    Map<UUID, List<TripAttention.Reason>> reasonsByTrip =
+        tripAttentionService.currentReasons(trips.stream().map(Trip::getId).toList());
+    for (int index = 0; index < trips.size(); index++) {
+      Trip trip = trips.get(index);
+      applyAttention(
+          responses.get(index),
+          reasonsByTrip.getOrDefault(trip.getId(), List.of()));
+    }
+    return responses;
+  }
+
+  private void applyAttention(
+      TripResponseDTO response,
+      List<TripAttention.Reason> reasons) {
+    response.setNeedsAttention(!reasons.isEmpty());
+    response.setAttentionReasons(reasons);
   }
 
   private void validatePickupAssignments(List<String> passengerIds, List<TripStopRequestDTO> stops) {

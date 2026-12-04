@@ -18,6 +18,30 @@ public interface TripRepository extends BaseRepository<Trip, UUID> {
   List<Trip> findAllByParentTrip_IdAndIsDeletedFalse(UUID parentTripId);
 
   @Query("""
+      select distinct trip
+      from Trip trip
+      left join fetch trip.stops
+      where trip.isDeleted = false
+        and (
+          trip.startDate between :fromDate and :toDate
+          or (trip.startDate is null and trip.pickupTime between :fromDate and :toDate)
+        )
+        and (
+          trip.tenant.id = :tenantId
+          or trip.organisation.id = :tenantId
+          or trip.vendor.id = :tenantId
+          or trip.assignedByVendor.id = :tenantId
+          or trip.previousVendor.id = :tenantId
+          or trip.clientVendor.id = :tenantId
+        )
+      order by trip.startDate asc
+      """)
+  List<Trip> findAttentionCandidates(
+      @Param("tenantId") UUID tenantId,
+      @Param("fromDate") Long fromDate,
+      @Param("toDate") Long toDate);
+
+  @Query("""
       select count(trip)
       from Trip trip
       where trip.tenant.id = :tenantId

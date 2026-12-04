@@ -15,6 +15,18 @@ import com.example.trip_sheet_backend.models.TripLocationUpdate;
 public interface TripLocationUpdateRepository extends JpaRepository<TripLocationUpdate, UUID> {
   Optional<TripLocationUpdate> findFirstByTrip_IdOrderByRecordedAtDesc(UUID tripId);
 
+  @Query("""
+      select point
+      from TripLocationUpdate point
+      where point.trip.id in :tripIds
+        and point.receivedAt = (
+          select max(latest.receivedAt)
+          from TripLocationUpdate latest
+          where latest.trip.id = point.trip.id
+        )
+      """)
+  List<TripLocationUpdate> findLatestByTripIds(@Param("tripIds") List<UUID> tripIds);
+
   List<TripLocationUpdate> findByTrip_IdAndRecordedAtBetweenOrderByRecordedAtAscReceivedAtAsc(
       UUID tripId, Long fromTime, Long toTime);
 
