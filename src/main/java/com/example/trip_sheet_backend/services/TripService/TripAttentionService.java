@@ -175,7 +175,9 @@ public class TripAttentionService {
             reasons.add(TripAttention.Reason.DRIVER_OR_VEHICLE_NOT_ALLOCATED);
         }
 
-        if (secondsUntilPickup <= ONE_HOUR_SECONDS && !isDispatched(status)) {
+        if (secondsUntilPickup >= 0
+                && secondsUntilPickup <= ONE_HOUR_SECONDS
+                && !isDispatched(status)) {
             reasons.add(TripAttention.Reason.TRIP_NOT_DISPATCHED);
         }
 
