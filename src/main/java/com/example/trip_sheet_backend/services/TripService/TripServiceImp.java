@@ -1,5 +1,7 @@
 package com.example.trip_sheet_backend.services.TripService;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -26,6 +28,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Subquery;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 
@@ -60,6 +63,7 @@ import com.example.trip_sheet_backend.models.TripPassengerCustomFieldValue;
 import com.example.trip_sheet_backend.models.TripStop;
 import com.example.trip_sheet_backend.models.TripStopPassenger;
 import com.example.trip_sheet_backend.models.TripSummary;
+import com.example.trip_sheet_backend.models.TripAttention;
 import com.example.trip_sheet_backend.models.TripLocationUpdate;
 import com.example.trip_sheet_backend.models.UserAccount;
 import com.example.trip_sheet_backend.models.VendorDelegationHistory;
@@ -1054,6 +1058,21 @@ public Page<Trip> searchResourcesWithGlobalSearch(UUID tenantId, Map<String, Obj
     }
 
     if (filters != null) {
+      Object needsAttentionFilter = filters.get("needsAttention");
+      if (needsAttentionFilter != null && !needsAttentionFilter.toString().isBlank()) {
+        String normalizedNeedsAttention = needsAttentionFilter.toString().trim();
+        if (!normalizedNeedsAttention.equalsIgnoreCase("true")
+            && !normalizedNeedsAttention.equalsIgnoreCase("false")) {
+          throw new IllegalArgumentException("Invalid needsAttention: " + needsAttentionFilter);
+        }
+        boolean needsAttention = Boolean.parseBoolean(normalizedNeedsAttention);
+        Subquery<Integer> attentionExists = query.subquery(Integer.class);
+        jakarta.persistence.criteria.Root<TripAttention> attentionRoot = attentionExists.from(TripAttention.class);
+        attentionExists.select(cb.literal(1))
+            .where(cb.equal(attentionRoot.get("trip").get("id"), root.get("id")));
+        predicates.add(needsAttention ? cb.exists(attentionExists) : cb.not(cb.exists(attentionExists)));
+      }
+
       Object tripStatusFilter = filters.get("tripStatus");
       if (tripStatusFilter != null && !tripStatusFilter.toString().isBlank()) {
         try {
@@ -2209,7 +2228,11 @@ public Trip dropTrip(UUID tokenTenantId, Tenant tokenTenant, UserAccount user, U
   summary.setGarageEndLat(dropData.getTripEndLat());
   summary.setGarageEndLng(dropData.getTripEndLng());
   summary.setGarageEndTime(resolveLifecycleTime(trip, dropData.getGarageEndTime(), "garageEndTime"));
-  summary.setTripGPSDistance(calculateTripGPSDistance(trip.getId(), summary));
+  Long gpsDistanceMeters = calculateTripGPSDistance(trip.getId(), summary);
+  summary.setTripGPSDistance(gpsDistanceMeters);
+  summary.setTripRouteGpsKm(gpsDistanceMeters == null
+      ? null
+      : BigDecimal.valueOf(gpsDistanceMeters).divide(BigDecimal.valueOf(1000), 2, RoundingMode.HALF_UP));
   calculateDutyExtras(trip, summary);
   tripSummaryRepository.save(summary);
 
@@ -2327,9 +2350,6 @@ public Trip executeManualTrip(
   Trip completedTrip = dropTrip(tokenTenantId, tokenTenant, user, tripId, executeData.getDropData());
   TripSummary summary = getOrCreateTripSummary(completedTrip);
   summary.setTripRouteUrl(bucketStorage.storeBase64("trip-routes", executeData.getTripRouteUrl()));
-  if (executeData.getTripRouteGpsKm() != null) {
-    summary.setTripRouteGpsKm(executeData.getTripRouteGpsKm());
-  }
   tripSummaryRepository.save(summary);
   return completedTrip;
 }
