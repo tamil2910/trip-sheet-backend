@@ -37,37 +37,12 @@ public class VehicleDriverMappingResponseDto {
       account != null ? account.getPhone() : null
     );
 
-    VehicleSummary vehicle = new VehicleSummary(
-      vehicleEntity != null ? vehicleEntity.getId() : null,
-      vehicleEntity != null ? vehicleEntity.getVehicleNumber() : null,
-      vehicleEntity != null ? vehicleEntity.getModelName() : null,
-      vehicleEntity != null ? vehicleEntity.getDescription() : null,
-      vehicleEntity != null ? vehicleEntity.getFuelType() : null,
-      vehicleEntity != null ? vehicleEntity.getIsActive() : null,
-      vehicleEntity != null && vehicleEntity.getVehicleType() != null ? vehicleEntity.getVehicleType().getId() : null,
-      vehicleEntity != null && vehicleEntity.getVehicleType() != null ? vehicleEntity.getVehicleType().getDefaultName() : null
-    );
-
     return new VehicleDriverMappingResponseDto(
       mapping.getId(),
       mapping.getIsActive(),
       driver,
-      vehicle
+      VehicleSummary.fromEntity(vehicleEntity)
     );
-  }
-
-  @Getter
-  @Setter
-  @NoArgsConstructor
-  @AllArgsConstructor
-  public static class DriverSummary {
-    private UUID id;
-    private String fullName;
-    private String licenseNumber;
-    private Boolean available;
-    private Boolean active;
-    private String email;
-    private String phone;
   }
 
   @Getter
@@ -83,5 +58,32 @@ public class VehicleDriverMappingResponseDto {
     private Boolean isActive;
     private UUID vehicleTypeId;
     private String vehicleTypeName;
+
+    public static VehicleSummary fromEntity(Vehicle vehicleEntity) {
+      return new VehicleSummary(
+        vehicleEntity != null ? vehicleEntity.getId() : null,
+        vehicleEntity != null ? vehicleEntity.getVehicleNumber() : null,
+        vehicleEntity != null ? vehicleEntity.getModelName() : null,
+        vehicleEntity != null ? vehicleEntity.getDescription() : null,
+        vehicleEntity != null ? vehicleEntity.getFuelType() : null,
+        vehicleEntity != null ? vehicleEntity.getIsActive() : null,
+        vehicleEntity != null && vehicleEntity.getVehicleType() != null ? vehicleEntity.getVehicleType().getId() : null,
+        vehicleEntity != null && vehicleEntity.getVehicleType() != null ? vehicleEntity.getVehicleType().getDefaultName() : null
+      );
+    }
+  }
+
+  @Getter
+  @Setter
+  @NoArgsConstructor
+  @AllArgsConstructor
+  public static class DriverSummary {
+    private UUID id;
+    private String fullName;
+    private String licenseNumber;
+    private Boolean available;
+    private Boolean active;
+    private String email;
+    private String phone;
   }
 }

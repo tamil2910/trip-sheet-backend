@@ -8,9 +8,73 @@ import org.springframework.data.repository.query.Param;
 
 import com.example.trip_sheet_backend.common.repositories.BaseRepository;
 import com.example.trip_sheet_backend.models.Trip;
+import com.example.trip_sheet_backend.models.Vehicle;
 
 public interface TripRepository extends BaseRepository<Trip, UUID> {
+  String TRIP_VISIBILITY = """
+      (
+        trip.tenant.id = :tenantId
+        or trip.organisation.id = :tenantId
+        or trip.assignedByVendor.id = :tenantId
+        or trip.previousVendor.id = :tenantId
+        or trip.clientVendor.id = :tenantId
+        or (trip.vendor.id = :tenantId and (
+          trip.assignedByVendor is null
+          or (trip.isShareToPartner = true and trip.partnerResponseStatus = :acceptedStatus)
+        ))
+      )
+      """;
+
   boolean existsByTripCode(String tripCode);
+
+  @Query("""
+      select vehicle
+      from Vehicle vehicle
+      left join fetch vehicle.vehicleType
+      where vehicle.isDeleted = false
+        and exists (
+          select 1
+          from Trip trip
+          where trip.vehicle = vehicle
+            and trip.isDeleted = false
+            and coalesce(trip.startDate, trip.pickupTime) >= :startDate
+            and coalesce(trip.endDate, trip.startDate, trip.pickupTime) <= :endDate
+            and (
+              trip.tripStatus in :activeStatuses
+              or (trip.tripStatus = :sosStatus and trip.sosPreviousTripStatus in :activeStatuses)
+            )
+            and
+      """ + TRIP_VISIBILITY + """
+        )
+      order by vehicle.vehicleNumber, vehicle.id
+      """)
+  List<Vehicle> findVehiclesOnActiveTrips(
+      @Param("tenantId") UUID tenantId,
+      @Param("startDate") long startDate,
+      @Param("endDate") long endDate,
+      @Param("activeStatuses") List<Trip.TripStatus> activeStatuses,
+      @Param("sosStatus") Trip.TripStatus sosStatus,
+      @Param("acceptedStatus") Trip.PartnerResponseStatus acceptedStatus);
+
+  @Query("""
+      select trip
+      from Trip trip
+      where trip.vehicle.id in :vehicleIds
+        and trip.isDeleted = false
+        and (trip.tripStatus is null or trip.tripStatus not in :excludedStatuses)
+        and coalesce(trip.startDate, trip.pickupTime) <= :endDate
+        and coalesce(trip.endDate, trip.startDate, trip.pickupTime) >= :startDate
+        and
+      """ + TRIP_VISIBILITY + """
+      order by coalesce(trip.startDate, trip.pickupTime), trip.id
+      """)
+  List<Trip> findVehicleBookings(
+      @Param("tenantId") UUID tenantId,
+      @Param("vehicleIds") List<UUID> vehicleIds,
+      @Param("startDate") long startDate,
+      @Param("endDate") long endDate,
+      @Param("excludedStatuses") List<Trip.TripStatus> excludedStatuses,
+      @Param("acceptedStatus") Trip.PartnerResponseStatus acceptedStatus);
 
   List<Trip> findByVendor_IdAndAssignedByVendor_IdIsNotNullAndIsShareToPartnerTrueAndPartnerResponseStatusAndIsDeletedFalseOrderByPickupTimeAsc(
       UUID vendorId, Trip.PartnerResponseStatus partnerResponseStatus);

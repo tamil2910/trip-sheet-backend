@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import com.example.trip_sheet_backend.common.repositories.BaseRepository;
+import com.example.trip_sheet_backend.models.Vehicle;
 import com.example.trip_sheet_backend.models.VehicleTenantMapping;
 
 public interface VehicleTenantMappingRepository extends BaseRepository<VehicleTenantMapping, UUID> {
@@ -22,6 +23,19 @@ public interface VehicleTenantMappingRepository extends BaseRepository<VehicleTe
 
   @EntityGraph(attributePaths = {"vehicle", "vehicle.vehicleType", "tenant"})
   List<VehicleTenantMapping> findByTenant_Id(UUID tenantId);
+
+  @Query("""
+      select vehicle
+      from VehicleTenantMapping mapping
+      join mapping.vehicle vehicle
+      left join fetch vehicle.vehicleType
+      where mapping.tenant.id = :tenantId
+        and mapping.active = true
+        and mapping.isDeleted = false
+        and vehicle.isDeleted = false
+      order by vehicle.vehicleNumber, vehicle.id
+      """)
+  List<Vehicle> findActiveVehiclesByTenantId(@Param("tenantId") UUID tenantId);
 
   @EntityGraph(attributePaths = {"vehicle", "vehicle.vehicleType", "tenant"})
   @Query("""

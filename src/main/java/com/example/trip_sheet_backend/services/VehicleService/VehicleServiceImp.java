@@ -3,6 +3,7 @@ package com.example.trip_sheet_backend.services.VehicleService;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Locale;
@@ -10,23 +11,33 @@ import java.util.UUID;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 import org.modelmapper.ModelMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.example.trip_sheet_backend.common.services.GlobalBaseServiceImp;
 import com.example.trip_sheet_backend.common.services.UniqueCodeGeneratorService;
+import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.VehicleAvailabilityResponseDto;
+import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.VehicleAvailabilityResponseDto.Booking;
 import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.VehicleCodeLookupResponseDto;
 import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.VehicleCreateOrLinkResponseDto;
+import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.VehicleDriverMappingResponseDto;
+import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.VehicleDriverMappingResponseDto.VehicleSummary;
 import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.VehicleInfoDto;
 import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.VehicleTenantResponseDto;
 import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.VehicleUpdateRequestDto;
 import com.example.trip_sheet_backend.models.Tenant;
+import com.example.trip_sheet_backend.models.Trip;
+import com.example.trip_sheet_backend.models.Trip.TripStatus;
 import com.example.trip_sheet_backend.models.Vehicle;
 import com.example.trip_sheet_backend.models.VehicleType;
 import com.example.trip_sheet_backend.models.VehicleTenantMapping;
 import com.example.trip_sheet_backend.models.VehicleTypeCustomName;
+import com.example.trip_sheet_backend.repositories.TripRepository;
+import com.example.trip_sheet_backend.repositories.VehicleDriverMappingRepository;
 import com.example.trip_sheet_backend.repositories.VehicleRepository;
 import com.example.trip_sheet_backend.repositories.VehicleTenantMappingRepository;
 import com.example.trip_sheet_backend.repositories.VehicleTypeCustomNamesRepository;
@@ -40,8 +51,15 @@ import jakarta.persistence.criteria.Root;
 @Service
 public class VehicleServiceImp extends GlobalBaseServiceImp<Vehicle, UUID> implements VehicleService {
   private static final String VEHICLE_CODE_PREFIX = "VEH";
+  private static final List<TripStatus> ACTIVE_TRIP_STATUSES =
+      List.of(TripStatus.DISPATCHED, TripStatus.ARRIVED, TripStatus.STARTED);
+  private static final List<TripStatus> RELEASED_BOOKING_STATUSES = List.of(
+      TripStatus.CANCELLED, TripStatus.VENDOR_CANCELLED, TripStatus.FAILED,
+      TripStatus.NO_SHOW, TripStatus.EXPIRED, TripStatus.DRIVER_REJECTED);
 
   private final VehicleRepository repository;
+  private final TripRepository tripRepository;
+  private final VehicleDriverMappingRepository vehicleDriverMappingRepository;
   private final VehicleTenantMappingRepository vehicleTenantMappingRepository;
   private final VehicleTypeCustomNamesRepository vehicleTypeCustomNamesRepository;
   private final VehicleTypeRepository vehicleTypeRepository;
@@ -51,6 +69,8 @@ public class VehicleServiceImp extends GlobalBaseServiceImp<Vehicle, UUID> imple
 
   public VehicleServiceImp(
       VehicleRepository repository,
+      TripRepository tripRepository,
+      VehicleDriverMappingRepository vehicleDriverMappingRepository,
       VehicleTenantMappingRepository vehicleTenantMappingRepository,
       VehicleTypeCustomNamesRepository vehicleTypeCustomNamesRepository,
       VehicleTypeRepository vehicleTypeRepository,
@@ -60,6 +80,8 @@ public class VehicleServiceImp extends GlobalBaseServiceImp<Vehicle, UUID> imple
   ) {
     super(repository);
     this.repository = repository;
+    this.tripRepository = tripRepository;
+    this.vehicleDriverMappingRepository = vehicleDriverMappingRepository;
     this.vehicleTenantMappingRepository = vehicleTenantMappingRepository;
     this.vehicleTypeCustomNamesRepository = vehicleTypeCustomNamesRepository;
     this.vehicleTypeRepository = vehicleTypeRepository;
@@ -86,6 +108,88 @@ public class VehicleServiceImp extends GlobalBaseServiceImp<Vehicle, UUID> imple
     Specification<VehicleTenantMapping> specification = buildVehicleTenantSpecification(tokenTenant.getId(), filters);
     return vehicleTenantMappingRepository.findAll(specification, pageable)
         .map(VehicleTenantResponseDto::fromEntity);
+  }
+
+  @Transactional(readOnly = true)
+  @Override
+  public List<VehicleSummary> getActiveVehicles(Tenant tokenTenant, long startDate, long endDate) {
+    return findVehiclesOnActiveTrips(tokenTenant, startDate, endDate).stream()
+        .map(VehicleSummary::fromEntity)
+        .toList();
+  }
+
+  @Transactional(readOnly = true)
+  @Override
+  public List<VehicleDriverMappingResponseDto> getActiveVehiclesWithDrivers(
+      Tenant tokenTenant, long startDate, long endDate
+  ) {
+    List<Vehicle> vehicles = findVehiclesOnActiveTrips(tokenTenant, startDate, endDate);
+    return addDriverMappings(tokenTenant.getId(), vehicles);
+  }
+
+  @Transactional(readOnly = true)
+  @Override
+  public VehicleAvailabilityResponseDto getVehicleAvailability(Tenant tokenTenant, long startDate, long endDate) {
+    validateTenant(tokenTenant);
+    validateDateRange(startDate, endDate);
+
+    UUID tenantId = tokenTenant.getId();
+    List<Vehicle> vehicles = vehicleTenantMappingRepository.findActiveVehiclesByTenantId(tenantId);
+    if (vehicles.isEmpty()) {
+      return new VehicleAvailabilityResponseDto(startDate, endDate, List.of(), List.of(), 0, 0);
+    }
+
+    List<UUID> vehicleIds = vehicles.stream().map(Vehicle::getId).toList();
+    List<Booking> bookings = tripRepository.findVehicleBookings(
+            tenantId, vehicleIds, startDate, endDate, RELEASED_BOOKING_STATUSES, Trip.PartnerResponseStatus.ACCEPTED)
+        .stream()
+        .map(trip -> {
+          long startTime = trip.getStartDate() != null ? trip.getStartDate() : trip.getPickupTime();
+          long endTime = trip.getEndDate() != null ? trip.getEndDate() : startTime;
+          UUID driverId = trip.getDriver() != null ? trip.getDriver().getId() : null;
+          return new Booking(trip.getId(), trip.getTripCode(), trip.getVehicle().getId(), driverId,
+              trip.getTripStatus(), startTime, endTime);
+        })
+        .toList();
+    long bookedCount = bookings.stream().map(Booking::vehicleId).distinct().count();
+
+    return new VehicleAvailabilityResponseDto(startDate, endDate, addDriverMappings(tenantId, vehicles),
+        bookings, vehicles.size() - bookedCount, bookedCount);
+  }
+
+  private List<VehicleDriverMappingResponseDto> addDriverMappings(UUID tenantId, List<Vehicle> vehicles) {
+    if (vehicles.isEmpty()) {
+      return List.of();
+    }
+
+    List<UUID> vehicleIds = vehicles.stream().map(Vehicle::getId).toList();
+    Map<UUID, VehicleDriverMappingResponseDto> mappingsByVehicle = new HashMap<>();
+    for (var mapping : vehicleDriverMappingRepository
+        .findAllByTenant_IdAndVehicle_IdInAndIsActiveTrueAndIsDeletedFalseOrderById(
+            tenantId, vehicleIds)) {
+      mappingsByVehicle.putIfAbsent(mapping.getVehicle().getId(), VehicleDriverMappingResponseDto.fromEntity(mapping));
+    }
+
+    List<VehicleDriverMappingResponseDto> response = new ArrayList<>(vehicles.size());
+    for (Vehicle vehicle : vehicles) {
+      VehicleDriverMappingResponseDto mapping = mappingsByVehicle.get(vehicle.getId());
+      response.add(mapping != null ? mapping
+          : new VehicleDriverMappingResponseDto(null, null, null, VehicleSummary.fromEntity(vehicle)));
+    }
+    return response;
+  }
+
+  private List<Vehicle> findVehiclesOnActiveTrips(Tenant tokenTenant, long startDate, long endDate) {
+    validateTenant(tokenTenant);
+    validateDateRange(startDate, endDate);
+    return tripRepository.findVehiclesOnActiveTrips(tokenTenant.getId(), startDate, endDate,
+        ACTIVE_TRIP_STATUSES, TripStatus.SOS, Trip.PartnerResponseStatus.ACCEPTED);
+  }
+
+  private void validateDateRange(long startDate, long endDate) {
+    if (startDate > endDate) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "startDate must be on or before endDate");
+    }
   }
 
   @Transactional(readOnly = true)

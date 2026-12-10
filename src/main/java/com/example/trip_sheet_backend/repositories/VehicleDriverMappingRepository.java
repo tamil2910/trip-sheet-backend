@@ -16,6 +16,12 @@ import com.example.trip_sheet_backend.common.repositories.BaseRepository;
 import com.example.trip_sheet_backend.models.VehicleDriverMapping;
 
 public interface VehicleDriverMappingRepository extends BaseRepository<VehicleDriverMapping, UUID> {
+    @EntityGraph(attributePaths = {"driver", "driver.account", "vehicle", "vehicle.vehicleType"})
+    List<VehicleDriverMapping> findAllByTenant_IdAndVehicle_IdInAndIsActiveTrueAndIsDeletedFalseOrderById(
+      UUID tenantId,
+      List<UUID> vehicleIds
+    );
+
     List<VehicleDriverMapping> findAllByDriver_IdAndTenant_IdAndIsActiveTrueAndIsDeletedFalse(
       UUID driverId,
       UUID tenantId
