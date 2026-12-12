@@ -3,6 +3,7 @@ package com.example.trip_sheet_backend.repositories;
 import java.util.UUID;
 import java.util.List;
 
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -56,6 +57,7 @@ public interface TripRepository extends BaseRepository<Trip, UUID> {
       @Param("sosStatus") Trip.TripStatus sosStatus,
       @Param("acceptedStatus") Trip.PartnerResponseStatus acceptedStatus);
 
+  @EntityGraph(attributePaths = {"dutyType", "stops"})
   @Query("""
       select trip
       from Trip trip

@@ -3,6 +3,7 @@ package com.example.trip_sheet_backend.services.VehicleService;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +23,7 @@ import com.example.trip_sheet_backend.common.services.GlobalBaseServiceImp;
 import com.example.trip_sheet_backend.common.services.UniqueCodeGeneratorService;
 import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.VehicleAvailabilityResponseDto;
 import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.VehicleAvailabilityResponseDto.Booking;
+import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.VehicleAvailabilityResponseDto.Stop;
 import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.VehicleCodeLookupResponseDto;
 import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.VehicleCreateOrLinkResponseDto;
 import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.VehicleDriverMappingResponseDto;
@@ -32,6 +34,7 @@ import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.VehicleUpdateReques
 import com.example.trip_sheet_backend.models.Tenant;
 import com.example.trip_sheet_backend.models.Trip;
 import com.example.trip_sheet_backend.models.Trip.TripStatus;
+import com.example.trip_sheet_backend.models.TripStop;
 import com.example.trip_sheet_backend.models.Vehicle;
 import com.example.trip_sheet_backend.models.VehicleType;
 import com.example.trip_sheet_backend.models.VehicleTenantMapping;
@@ -147,8 +150,16 @@ public class VehicleServiceImp extends GlobalBaseServiceImp<Vehicle, UUID> imple
           long startTime = trip.getStartDate() != null ? trip.getStartDate() : trip.getPickupTime();
           long endTime = trip.getEndDate() != null ? trip.getEndDate() : startTime;
           UUID driverId = trip.getDriver() != null ? trip.getDriver().getId() : null;
+          List<Stop> stops = trip.getStops().stream()
+              .sorted(Comparator.comparing(TripStop::getSequenceNumber, Comparator.nullsLast(Comparator.naturalOrder())))
+              .map(stop -> new Stop(stop.getSequenceNumber(), stop.getStopType(),
+                  stop.getFormattedAddress() != null && !stop.getFormattedAddress().isBlank()
+                      ? stop.getFormattedAddress() : stop.getAddressText()))
+              .toList();
           return new Booking(trip.getId(), trip.getTripCode(), trip.getVehicle().getId(), driverId,
-              trip.getTripStatus(), startTime, endTime);
+              trip.getTripStatus(), startTime, endTime, trip.getTripType(), trip.getTripCategory(),
+              trip.getDutyType() != null ? trip.getDutyType().getName() : null,
+              trip.getCity(), trip.getPickupTime(), stops);
         })
         .toList();
     long bookedCount = bookings.stream().map(Booking::vehicleId).distinct().count();
