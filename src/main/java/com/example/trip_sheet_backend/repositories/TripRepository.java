@@ -25,6 +25,12 @@ public interface TripRepository extends BaseRepository<Trip, UUID> {
         ))
       )
       """;
+  String ACTIVE_TRIP_STATUS = """
+      (
+        trip.tripStatus in :activeStatuses
+        or (trip.tripStatus = :sosStatus and trip.sosPreviousTripStatus in :activeStatuses)
+      )
+      """;
 
   boolean existsByTripCode(String tripCode);
 
@@ -40,10 +46,8 @@ public interface TripRepository extends BaseRepository<Trip, UUID> {
             and trip.isDeleted = false
             and coalesce(trip.startDate, trip.pickupTime) >= :startDate
             and coalesce(trip.endDate, trip.startDate, trip.pickupTime) <= :endDate
-            and (
-              trip.tripStatus in :activeStatuses
-              or (trip.tripStatus = :sosStatus and trip.sosPreviousTripStatus in :activeStatuses)
-            )
+            and
+      """ + ACTIVE_TRIP_STATUS + """
             and
       """ + TRIP_VISIBILITY + """
         )
@@ -56,6 +60,18 @@ public interface TripRepository extends BaseRepository<Trip, UUID> {
       @Param("activeStatuses") List<Trip.TripStatus> activeStatuses,
       @Param("sosStatus") Trip.TripStatus sosStatus,
       @Param("acceptedStatus") Trip.PartnerResponseStatus acceptedStatus);
+
+  @Query("""
+      select distinct trip.vehicle.id
+      from Trip trip
+      where trip.vehicle.id in :vehicleIds
+        and trip.isDeleted = false
+        and
+      """ + ACTIVE_TRIP_STATUS)
+  List<UUID> findVehicleIdsOnActiveDuties(
+      @Param("vehicleIds") List<UUID> vehicleIds,
+      @Param("activeStatuses") List<Trip.TripStatus> activeStatuses,
+      @Param("sosStatus") Trip.TripStatus sosStatus);
 
   @EntityGraph(attributePaths = {"dutyType", "stops"})
   @Query("""

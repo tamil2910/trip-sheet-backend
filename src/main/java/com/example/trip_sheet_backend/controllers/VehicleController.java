@@ -21,6 +21,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.example.trip_sheet_backend.common.controllers.GlobalBaseController;
+import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.NearbyFreeVehicleDto;
 import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.VehicleAvailabilityResponseDto;
 import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.VehicleCodeLookupResponseDto;
 import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.VehicleCreateOrLinkResponseDto;
@@ -132,6 +133,32 @@ public class VehicleController extends GlobalBaseController<Vehicle, UUID> {
         tokenTenant, parseEpochSecondsAsMillis(startDate, "startDate"),
         parseEpochSecondsAsMillis(endDate, "endDate"));
     return ResponseEntity.ok(new ApiResponse<>(true, "Vehicle availability fetched successfully", availability));
+  }
+
+  @GetMapping("/availability/nearby")
+  @PreAuthorize("""
+      hasAuthority('CAN_READ_VEHICLE') and hasAuthority('CAN_READ_TRIP')
+      and hasAuthority('CAN_READ_VEHICLEDRIVERMAPPING')
+      """)
+  public ResponseEntity<ApiResponse<List<NearbyFreeVehicleDto>>> getNearbyFreeVehicles(
+      @RequestParam(name = "lat", required = false) String latitude,
+      @RequestParam(name = "lng", required = false) String longitude,
+      @RequestParam(name = "radiusKm", required = false) String radiusKm,
+      HttpServletRequest request
+  ) {
+    Tenant tenant = (Tenant) request.getAttribute("tenant");
+    List<NearbyFreeVehicleDto> vehicles = service.getNearbyFreeVehicles(
+        tenant,
+        parseNumber(latitude, "lat"), parseNumber(longitude, "lng"), parseNumber(radiusKm, "radiusKm"));
+    return ResponseEntity.ok(new ApiResponse<>(true, "Nearby free vehicles fetched successfully", vehicles));
+  }
+
+  private double parseNumber(String value, String parameter) {
+    try {
+      return Double.parseDouble(value == null ? "" : value);
+    } catch (NumberFormatException ex) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, parameter + " must be a number");
+    }
   }
 
   private long parseEpochSecondsAsMillis(String value, String parameter) {

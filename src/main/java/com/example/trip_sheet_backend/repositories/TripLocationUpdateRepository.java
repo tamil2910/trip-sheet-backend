@@ -11,8 +11,38 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import com.example.trip_sheet_backend.models.TripLocationUpdate;
+import com.example.trip_sheet_backend.models.Trip;
 
 public interface TripLocationUpdateRepository extends JpaRepository<TripLocationUpdate, UUID> {
+  @Query("""
+      select point
+      from TripLocationUpdate point
+      join fetch point.trip trip
+      where trip.vehicle.id in :vehicleIds
+        and trip.isDeleted = false
+        and point.recordedAt <= :asOf
+        and
+      """ + TripRepository.TRIP_VISIBILITY + """
+        and not exists (
+          select 1
+          from TripLocationUpdate newer
+          join newer.trip trip
+          where trip.vehicle.id = point.trip.vehicle.id
+            and trip.isDeleted = false
+            and newer.recordedAt <= :asOf
+            and (newer.recordedAt > point.recordedAt
+              or (newer.recordedAt = point.recordedAt and newer.receivedAt > point.receivedAt))
+            and
+      """ + TripRepository.TRIP_VISIBILITY + """
+        )
+      order by point.id
+      """)
+  List<TripLocationUpdate> findLastVisiblePointsByVehicle(
+      @Param("vehicleIds") List<UUID> vehicleIds,
+      @Param("tenantId") UUID tenantId,
+      @Param("asOf") long asOf,
+      @Param("acceptedStatus") Trip.PartnerResponseStatus acceptedStatus);
+
   Optional<TripLocationUpdate> findFirstByTrip_IdOrderByRecordedAtDesc(UUID tripId);
 
   @Query("""

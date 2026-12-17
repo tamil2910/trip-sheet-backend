@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.data.domain.Page;
@@ -21,6 +22,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.example.trip_sheet_backend.common.services.GlobalBaseServiceImp;
 import com.example.trip_sheet_backend.common.services.UniqueCodeGeneratorService;
+import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.NearbyFreeVehicleDto;
 import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.VehicleAvailabilityResponseDto;
 import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.VehicleAvailabilityResponseDto.Booking;
 import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.VehicleAvailabilityResponseDto.Stop;
@@ -34,12 +36,14 @@ import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.VehicleUpdateReques
 import com.example.trip_sheet_backend.models.Tenant;
 import com.example.trip_sheet_backend.models.Trip;
 import com.example.trip_sheet_backend.models.Trip.TripStatus;
+import com.example.trip_sheet_backend.models.TripLocationUpdate;
 import com.example.trip_sheet_backend.models.TripStop;
 import com.example.trip_sheet_backend.models.Vehicle;
 import com.example.trip_sheet_backend.models.VehicleType;
 import com.example.trip_sheet_backend.models.VehicleTenantMapping;
 import com.example.trip_sheet_backend.models.VehicleTypeCustomName;
 import com.example.trip_sheet_backend.repositories.TripRepository;
+import com.example.trip_sheet_backend.repositories.TripLocationUpdateRepository;
 import com.example.trip_sheet_backend.repositories.VehicleDriverMappingRepository;
 import com.example.trip_sheet_backend.repositories.VehicleRepository;
 import com.example.trip_sheet_backend.repositories.VehicleTenantMappingRepository;
@@ -62,6 +66,7 @@ public class VehicleServiceImp extends GlobalBaseServiceImp<Vehicle, UUID> imple
 
   private final VehicleRepository repository;
   private final TripRepository tripRepository;
+  private final TripLocationUpdateRepository tripLocationUpdateRepository;
   private final VehicleDriverMappingRepository vehicleDriverMappingRepository;
   private final VehicleTenantMappingRepository vehicleTenantMappingRepository;
   private final VehicleTypeCustomNamesRepository vehicleTypeCustomNamesRepository;
@@ -73,6 +78,7 @@ public class VehicleServiceImp extends GlobalBaseServiceImp<Vehicle, UUID> imple
   public VehicleServiceImp(
       VehicleRepository repository,
       TripRepository tripRepository,
+      TripLocationUpdateRepository tripLocationUpdateRepository,
       VehicleDriverMappingRepository vehicleDriverMappingRepository,
       VehicleTenantMappingRepository vehicleTenantMappingRepository,
       VehicleTypeCustomNamesRepository vehicleTypeCustomNamesRepository,
@@ -84,6 +90,7 @@ public class VehicleServiceImp extends GlobalBaseServiceImp<Vehicle, UUID> imple
     super(repository);
     this.repository = repository;
     this.tripRepository = tripRepository;
+    this.tripLocationUpdateRepository = tripLocationUpdateRepository;
     this.vehicleDriverMappingRepository = vehicleDriverMappingRepository;
     this.vehicleTenantMappingRepository = vehicleTenantMappingRepository;
     this.vehicleTypeCustomNamesRepository = vehicleTypeCustomNamesRepository;
@@ -166,6 +173,65 @@ public class VehicleServiceImp extends GlobalBaseServiceImp<Vehicle, UUID> imple
 
     return new VehicleAvailabilityResponseDto(startDate, endDate, addDriverMappings(tenantId, vehicles),
         bookings, vehicles.size() - bookedCount, bookedCount);
+  }
+
+  @Transactional(readOnly = true)
+  @Override
+  public List<NearbyFreeVehicleDto> getNearbyFreeVehicles(
+      Tenant tokenTenant, double latitude, double longitude, double radiusKm
+  ) {
+    validateTenant(tokenTenant);
+    if (!validCoordinates(latitude, longitude) || !Double.isFinite(radiusKm) || radiusKm <= 0) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+          "lat must be between -90 and 90, lng between -180 and 180, and radiusKm must be positive");
+    }
+
+    UUID tenantId = tokenTenant.getId();
+    List<Vehicle> vehicles = vehicleTenantMappingRepository.findActiveVehiclesByTenantId(tenantId);
+    if (vehicles.isEmpty()) {
+      return List.of();
+    }
+    List<UUID> vehicleIds = vehicles.stream().map(Vehicle::getId).toList();
+    Set<UUID> activeIds = Set.copyOf(
+        tripRepository.findVehicleIdsOnActiveDuties(vehicleIds, ACTIVE_TRIP_STATUSES, TripStatus.SOS));
+    List<Vehicle> freeVehicles = vehicles.stream()
+        .filter(vehicle -> !activeIds.contains(vehicle.getId()))
+        .toList();
+    if (freeVehicles.isEmpty()) {
+      return List.of();
+    }
+
+    List<UUID> freeIds = freeVehicles.stream().map(Vehicle::getId).toList();
+    Map<UUID, TripLocationUpdate> latestPoints = new HashMap<>();
+    for (TripLocationUpdate point : tripLocationUpdateRepository.findLastVisiblePointsByVehicle(
+        freeIds, tenantId, Instant.now().toEpochMilli(), Trip.PartnerResponseStatus.ACCEPTED)) {
+      latestPoints.putIfAbsent(point.getTrip().getVehicle().getId(), point);
+    }
+
+    List<NearbyFreeVehicleDto> nearby = new ArrayList<>();
+    for (VehicleDriverMappingResponseDto row : addDriverMappings(tenantId, freeVehicles)) {
+      TripLocationUpdate point = latestPoints.get(row.getVehicle().getId());
+      if (point != null && validCoordinates(point.getLatitude(), point.getLongitude())) {
+        double distanceKm = distanceKm(latitude, longitude, point.getLatitude(), point.getLongitude());
+        if (distanceKm <= radiusKm) {
+          nearby.add(new NearbyFreeVehicleDto(row.getVehicle(), row.getDriver(), distanceKm, point.getRecordedAt()));
+        }
+      }
+    }
+    nearby.sort(Comparator.comparingDouble(NearbyFreeVehicleDto::distanceKm));
+    return nearby;
+  }
+
+  private boolean validCoordinates(double latitude, double longitude) {
+    return latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180;
+  }
+
+  private double distanceKm(double fromLat, double fromLng, double toLat, double toLng) {
+    double latitudeSine = Math.sin(Math.toRadians(toLat - fromLat) / 2);
+    double longitudeSine = Math.sin(Math.toRadians(toLng - fromLng) / 2);
+    double haversine = latitudeSine * latitudeSine + longitudeSine * longitudeSine
+        * Math.cos(Math.toRadians(fromLat)) * Math.cos(Math.toRadians(toLat));
+    return 2 * 6371.0088 * Math.asin(Math.sqrt(Math.min(1, haversine)));
   }
 
   private List<VehicleDriverMappingResponseDto> addDriverMappings(UUID tenantId, List<Vehicle> vehicles) {

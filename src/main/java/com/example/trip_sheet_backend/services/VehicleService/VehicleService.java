@@ -8,6 +8,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
 import com.example.trip_sheet_backend.common.services.GlobalBaseService;
+import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.NearbyFreeVehicleDto;
 import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.VehicleAvailabilityResponseDto;
 import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.VehicleCodeLookupResponseDto;
 import com.example.trip_sheet_backend.dtos.DriverVehicleDtos.VehicleCreateOrLinkResponseDto;
@@ -27,6 +28,8 @@ public interface VehicleService extends GlobalBaseService<Vehicle, UUID> {
   List<VehicleSummary> getActiveVehicles(Tenant tokenTenant, long startDate, long endDate);
   List<VehicleDriverMappingResponseDto> getActiveVehiclesWithDrivers(Tenant tokenTenant, long startDate, long endDate);
   VehicleAvailabilityResponseDto getVehicleAvailability(Tenant tokenTenant, long startDate, long endDate);
+  List<NearbyFreeVehicleDto> getNearbyFreeVehicles(
+      Tenant tokenTenant, double latitude, double longitude, double radiusKm);
   VehicleTenantResponseDto getVehicleByTenant(Tenant tokenTenant, UUID vehicleId);
   VehicleCodeLookupResponseDto getVehicleByUniqueCode(Tenant tokenTenant, String uniqueCode);
   VehicleTenantResponseDto updateVehicleByTenant(Tenant tokenTenant, UUID vehicleId, VehicleUpdateRequestDto body, UUID updatedBy);
