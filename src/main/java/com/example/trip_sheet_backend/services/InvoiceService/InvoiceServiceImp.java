@@ -207,42 +207,38 @@ public class InvoiceServiceImp implements InvoiceService {
   @Override
   @Transactional(readOnly = true)
   public VendorInvoiceOutstandingResponseDTO getVendorOutstandingForPeriod(Tenant tokenTenant, Long startDate,
-      Long endDate, UUID organisationId) {
+      Long endDate, UUID organisationId, UUID clientVendorId) {
     validateVendorTenant(tokenTenant);
-    if ((startDate == null) != (endDate == null)) {
-      throw new RuntimeException("startDate and endDate must be sent together");
+    InvoicePeriod period = invoicePeriod(startDate, endDate);
+    if (organisationId != null && clientVendorId != null) {
+      throw new IllegalArgumentException("Specify either organisationId or clientVendorId");
     }
-    if (startDate != null && startDate > endDate) {
-      throw new RuntimeException("startDate must be before or equal to endDate");
+    UUID buyerId = organisationId != null ? organisationId : clientVendorId;
+    List<Invoice> invoices = invoiceRepository.findOutstandingInvoicesForVendorWithinPeriod(
+        tokenTenant.getId(), buyerId, period.startMillis(), period.endMillis());
+    if (buyerId != null) {
+      Tenant.TenantType type = organisationId != null ? Tenant.TenantType.ORGANISATION : Tenant.TenantType.VENDOR;
+      invoices = invoices.stream().filter(i -> i.getPurchaseOrder().getTenant().getTenantType() == type).toList();
     }
-    if (startDate == null) {
-      LocalDate month = LocalDate.now(BUSINESS_TIME_ZONE).withDayOfMonth(1);
-      startDate = month.atStartOfDay(BUSINESS_TIME_ZONE).toInstant().toEpochMilli();
-      endDate = month.plusMonths(1).atStartOfDay(BUSINESS_TIME_ZONE).toInstant().toEpochMilli() - 1;
-    }
-    return buildVendorOutstanding(tokenTenant.getId(), invoiceRepository.findOutstandingInvoicesForVendorWithinPeriod(
-        tokenTenant.getId(), organisationId, startDate, endDate));
+    return buildVendorOutstanding(tokenTenant.getId(), invoices);
   }
 
   @Override
   @Transactional(readOnly = true)
   public InvoiceOutstandingTotalsResponseDTO getVendorOutstandingTotalsForPeriod(Tenant tokenTenant, Long startDate,
-      Long endDate, UUID organisationId) {
+      Long endDate, UUID organisationId, UUID clientVendorId) {
     VendorInvoiceOutstandingResponseDTO outstanding = getVendorOutstandingForPeriod(tokenTenant, startDate, endDate,
-        organisationId);
+        organisationId, clientVendorId);
     return new InvoiceOutstandingTotalsResponseDTO(outstanding.getTotalInvoiceAmount(),
         outstanding.getTotalReceiptReceived(), outstanding.getTotalCreditDebitNoteApplied(),
         outstanding.getTotalOutstandingAmount());
   }
 
   private VendorInvoiceOutstandingResponseDTO buildVendorOutstanding(UUID vendorId, List<Invoice> invoices) {
-    LinkedHashMap<UUID, OrganisationAccumulator> organisations = new LinkedHashMap<>();
+    LinkedHashMap<UUID, BuyerAccumulator> buyers = new LinkedHashMap<>();
     for (Invoice invoice : invoices) {
-      var trip = invoice.getPurchaseOrder().getTripSummary().getTripId();
-      Tenant organisation = trip.getOrganisation() != null ? trip.getOrganisation() : trip.getClientVendor();
-      if (organisation == null) continue;
-      OrganisationAccumulator group = organisations.computeIfAbsent(organisation.getId(),
-          ignored -> new OrganisationAccumulator(organisation));
+      Tenant buyer = invoice.getPurchaseOrder().getTenant();
+      BuyerAccumulator group = buyers.computeIfAbsent(buyer.getId(), ignored -> new BuyerAccumulator(buyer));
       BigDecimal invoiceAmount = amount(invoice.getPurchaseOrder().getTotalAmount());
       BigDecimal receipts = amount(invoice.getReceiptAppliedAmount());
       BigDecimal notes = amount(invoice.getCreditDebitNoteAppliedAmount());
@@ -250,10 +246,21 @@ public class InvoiceServiceImp implements InvoiceService {
       group.add(new VendorInvoiceOutstandingResponseDTO.InvoiceOutstanding(invoice.getId(), invoice.getInvoiceNumber(),
           invoice.getInvoiceDate(), invoiceAmount, receipts, notes, outstanding, outstanding.signum() == 0));
     }
-    List<VendorInvoiceOutstandingResponseDTO.OrganisationOutstanding> result = organisations.values().stream()
-        .map(OrganisationAccumulator::toResponse).toList();
-    return new VendorInvoiceOutstandingResponseDTO(vendorId, sum(result, 0), sum(result, 1), sum(result, 2),
-        sum(result, 3), result);
+    var organisations = buyers.values().stream()
+        .filter(g -> g.buyer.getTenantType() == Tenant.TenantType.ORGANISATION)
+        .map(BuyerAccumulator::toOrganisation).toList();
+    var clientVendors = buyers.values().stream()
+        .filter(g -> g.buyer.getTenantType() == Tenant.TenantType.VENDOR)
+        .map(BuyerAccumulator::toClientVendor).toList();
+    BigDecimal organisationBalance = organisations.stream().map(g -> g.getOutstandingAmount())
+        .reduce(BigDecimal.ZERO, BigDecimal::add);
+    BigDecimal clientBalance = clientVendors.stream().map(g -> g.getOutstandingAmount())
+        .reduce(BigDecimal.ZERO, BigDecimal::add);
+    return new VendorInvoiceOutstandingResponseDTO(vendorId,
+        buyers.values().stream().map(g -> g.invoiceAmount).reduce(BigDecimal.ZERO, BigDecimal::add),
+        buyers.values().stream().map(g -> g.receipts).reduce(BigDecimal.ZERO, BigDecimal::add),
+        buyers.values().stream().map(g -> g.notes).reduce(BigDecimal.ZERO, BigDecimal::add),
+        organisationBalance.add(clientBalance), organisations, clientVendors, organisationBalance, clientBalance);
   }
 
   private void validateVendorTenant(Tenant tokenTenant) {
@@ -265,10 +272,10 @@ public class InvoiceServiceImp implements InvoiceService {
   @Override
   @Transactional(readOnly = true)
   public OrganisationVendorPayableResponseDTO getOrganisationPayables(Tenant tokenTenant) {
-    validateOrganisationTenant(tokenTenant);
+    validateBuyerTenant(tokenTenant);
 
     LinkedHashMap<UUID, VendorPayableAccumulator> vendors = new LinkedHashMap<>();
-    for (Invoice invoice : invoiceRepository.findOutstandingInvoicesForOrganisation(tokenTenant.getId())) {
+    for (Invoice invoice : invoiceRepository.findOutstandingInvoicesForBuyer(tokenTenant.getId())) {
       Tenant vendor = invoice.getTenant();
       VendorPayableAccumulator group = vendors.computeIfAbsent(vendor.getId(),
           ignored -> new VendorPayableAccumulator(vendor));
@@ -282,7 +289,9 @@ public class InvoiceServiceImp implements InvoiceService {
 
     List<OrganisationVendorPayableResponseDTO.VendorPayable> result = vendors.values().stream()
         .map(VendorPayableAccumulator::toResponse).toList();
-    return new OrganisationVendorPayableResponseDTO(tokenTenant.getId(), sumPayables(result, 0),
+    boolean vendorBuyer = tokenTenant.getTenantType() == Tenant.TenantType.VENDOR;
+    return new OrganisationVendorPayableResponseDTO(vendorBuyer ? null : tokenTenant.getId(),
+        vendorBuyer ? tokenTenant.getId() : null, sumPayables(result, 0),
         sumPayables(result, 1), sumPayables(result, 2), sumPayables(result, 3), result);
   }
 
@@ -290,25 +299,14 @@ public class InvoiceServiceImp implements InvoiceService {
   @Transactional(readOnly = true)
   public OrganisationVendorPayableTotalsResponseDTO getOrganisationPayableTotalsForPeriod(Tenant tokenTenant,
       Long startDate, Long endDate, UUID vendorId) {
-    validateOrganisationTenant(tokenTenant);
-    if ((startDate == null) != (endDate == null)) {
-      throw new RuntimeException("startDate and endDate must be sent together");
-    }
-    if (startDate != null && startDate > endDate) {
-      throw new RuntimeException("startDate must be before or equal to endDate");
-    }
-    if (startDate == null) {
-      LocalDate month = LocalDate.now(BUSINESS_TIME_ZONE).withDayOfMonth(1);
-      startDate = month.atStartOfDay(BUSINESS_TIME_ZONE).toInstant().toEpochMilli();
-      endDate = month.plusMonths(1).atStartOfDay(BUSINESS_TIME_ZONE).toInstant().toEpochMilli() - 1;
-    }
-
+    validateBuyerTenant(tokenTenant);
+    InvoicePeriod period = invoicePeriod(startDate, endDate);
     BigDecimal totalInvoiceAmount = BigDecimal.ZERO;
     BigDecimal totalReceiptReceived = BigDecimal.ZERO;
     BigDecimal totalCreditDebitNoteApplied = BigDecimal.ZERO;
     BigDecimal totalPayableAmount = BigDecimal.ZERO;
-    for (Invoice invoice : invoiceRepository.findOutstandingInvoicesForOrganisationWithinPeriod(tokenTenant.getId(),
-        vendorId, startDate, endDate)) {
+    for (Invoice invoice : invoiceRepository.findOutstandingInvoicesForBuyerWithinPeriod(tokenTenant.getId(),
+        vendorId, period.startMillis(), period.endMillis())) {
       BigDecimal invoiceAmount = amount(invoice.getPurchaseOrder().getTotalAmount());
       totalInvoiceAmount = totalInvoiceAmount.add(invoiceAmount);
       totalReceiptReceived = totalReceiptReceived.add(amount(invoice.getReceiptAppliedAmount()));
@@ -320,24 +318,36 @@ public class InvoiceServiceImp implements InvoiceService {
         totalCreditDebitNoteApplied, totalPayableAmount);
   }
 
-  private void validateOrganisationTenant(Tenant tokenTenant) {
+  private record InvoicePeriod(long startMillis, long endMillis) {}
+
+  private InvoicePeriod invoicePeriod(Long startDate, Long endDate) {
+    if ((startDate == null) != (endDate == null)) {
+      throw new RuntimeException("startDate and endDate must be sent together");
+    }
+    if (startDate != null && startDate > endDate) {
+      throw new RuntimeException("startDate must be before or equal to endDate");
+    }
+    if (startDate == null) {
+      LocalDate month = LocalDate.now(BUSINESS_TIME_ZONE).withDayOfMonth(1);
+      startDate = month.atStartOfDay(BUSINESS_TIME_ZONE).toInstant().toEpochMilli();
+      endDate = month.plusMonths(1).atStartOfDay(BUSINESS_TIME_ZONE).toInstant().toEpochMilli() - 1;
+    } else {
+      // Filters use inclusive Unix seconds, while invoice dates use milliseconds.
+      startDate = Math.multiplyExact(startDate, 1000L);
+      endDate = Math.addExact(Math.multiplyExact(endDate, 1000L), 999L);
+    }
+    return new InvoicePeriod(startDate, endDate);
+  }
+
+  private void validateBuyerTenant(Tenant tokenTenant) {
     if (tokenTenant == null || tokenTenant.getId() == null
-        || tokenTenant.getTenantType() != Tenant.TenantType.ORGANISATION) {
-      throw new RuntimeException("Only organisation tenants can view vendor payable amounts");
+        || tokenTenant.getTenantType() == null) {
+      throw new RuntimeException("Buyer tenant required");
     }
   }
 
   private BigDecimal amount(BigDecimal value) {
     return value == null ? BigDecimal.ZERO : value;
-  }
-
-  private BigDecimal sum(List<VendorInvoiceOutstandingResponseDTO.OrganisationOutstanding> groups, int field) {
-    return groups.stream().map(group -> switch (field) {
-      case 0 -> group.getTotalInvoiceAmount();
-      case 1 -> group.getReceiptReceived();
-      case 2 -> group.getCreditDebitNoteApplied();
-      default -> group.getOutstandingAmount();
-    }).reduce(BigDecimal.ZERO, BigDecimal::add);
   }
 
   private BigDecimal sumPayables(List<OrganisationVendorPayableResponseDTO.VendorPayable> groups, int field) {
@@ -349,15 +359,15 @@ public class InvoiceServiceImp implements InvoiceService {
     }).reduce(BigDecimal.ZERO, BigDecimal::add);
   }
 
-  private static class OrganisationAccumulator {
-    private final Tenant organisation;
+  private static class BuyerAccumulator {
+    private final Tenant buyer;
     private final List<VendorInvoiceOutstandingResponseDTO.InvoiceOutstanding> invoices = new ArrayList<>();
     private BigDecimal invoiceAmount = BigDecimal.ZERO;
     private BigDecimal receipts = BigDecimal.ZERO;
     private BigDecimal notes = BigDecimal.ZERO;
     private BigDecimal outstanding = BigDecimal.ZERO;
 
-    private OrganisationAccumulator(Tenant organisation) { this.organisation = organisation; }
+    private BuyerAccumulator(Tenant buyer) { this.buyer = buyer; }
     private void add(VendorInvoiceOutstandingResponseDTO.InvoiceOutstanding invoice) {
       invoices.add(invoice);
       invoiceAmount = invoiceAmount.add(invoice.getInvoiceAmount());
@@ -365,8 +375,12 @@ public class InvoiceServiceImp implements InvoiceService {
       notes = notes.add(invoice.getCreditDebitNoteApplied());
       outstanding = outstanding.add(invoice.getOutstandingAmount());
     }
-    private VendorInvoiceOutstandingResponseDTO.OrganisationOutstanding toResponse() {
-      return new VendorInvoiceOutstandingResponseDTO.OrganisationOutstanding(organisation.getId(), organisation.getTenantName(),
+    private VendorInvoiceOutstandingResponseDTO.OrganisationOutstanding toOrganisation() {
+      return new VendorInvoiceOutstandingResponseDTO.OrganisationOutstanding(buyer.getId(), buyer.getTenantName(),
+          invoiceAmount, receipts, notes, outstanding, invoices);
+    }
+    private VendorInvoiceOutstandingResponseDTO.ClientVendorOutstanding toClientVendor() {
+      return new VendorInvoiceOutstandingResponseDTO.ClientVendorOutstanding(buyer.getId(), buyer.getTenantName(),
           invoiceAmount, receipts, notes, outstanding, invoices);
     }
   }

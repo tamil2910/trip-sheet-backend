@@ -7,11 +7,12 @@ import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 
-/** Payable summary for an organisation, grouped by the invoicing vendor. */
+/** Payable summary for a buyer, grouped by the invoicing vendor. */
 @Getter
 @AllArgsConstructor
 public class OrganisationVendorPayableResponseDTO {
     private UUID organisationId;
+    private UUID clientVendorId;
     private BigDecimal totalInvoiceAmount;
     private BigDecimal totalReceiptReceived;
     private BigDecimal totalCreditDebitNoteApplied;

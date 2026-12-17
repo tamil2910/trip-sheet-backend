@@ -96,9 +96,10 @@ public class InvoiceController {
       @RequestParam(required = false) Long startDate,
       @RequestParam(required = false) Long endDate,
       @RequestParam(required = false) UUID organisationId,
+      @RequestParam(required = false) UUID clientVendorId,
       HttpServletRequest request) {
     return ResponseEntity.ok(new ApiResponse<>(true, "Filtered vendor outstanding fetched successfully",
-        invoiceService.getVendorOutstandingForPeriod(tenant(request), startDate, endDate, organisationId)));
+        invoiceService.getVendorOutstandingForPeriod(tenant(request), startDate, endDate, organisationId, clientVendorId)));
   }
 
   @GetMapping("/outstanding-only/filter")
@@ -106,14 +107,15 @@ public class InvoiceController {
       @RequestParam(required = false) Long startDate,
       @RequestParam(required = false) Long endDate,
       @RequestParam(required = false) UUID organisationId,
+      @RequestParam(required = false) UUID clientVendorId,
       HttpServletRequest request) {
     return ResponseEntity.ok(new ApiResponse<>(true, "Vendor outstanding totals fetched successfully",
-        invoiceService.getVendorOutstandingTotalsForPeriod(tenant(request), startDate, endDate, organisationId)));
+        invoiceService.getVendorOutstandingTotalsForPeriod(tenant(request), startDate, endDate, organisationId, clientVendorId)));
   }
 
   @GetMapping("/payables")
   public ResponseEntity<ApiResponse<OrganisationVendorPayableResponseDTO>> getPayables(HttpServletRequest request) {
-    return ResponseEntity.ok(new ApiResponse<>(true, "Organisation vendor payables fetched successfully",
+    return ResponseEntity.ok(new ApiResponse<>(true, "Vendor payables fetched successfully",
         invoiceService.getOrganisationPayables(tenant(request))));
   }
 
@@ -123,7 +125,7 @@ public class InvoiceController {
       @RequestParam(required = false) Long endDate,
       @RequestParam(required = false) UUID vendorId,
       HttpServletRequest request) {
-    return ResponseEntity.ok(new ApiResponse<>(true, "Organisation vendor payable totals fetched successfully",
+    return ResponseEntity.ok(new ApiResponse<>(true, "Vendor payable totals fetched successfully",
         invoiceService.getOrganisationPayableTotalsForPeriod(tenant(request), startDate, endDate, vendorId)));
   }
 

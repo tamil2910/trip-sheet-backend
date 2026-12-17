@@ -16,6 +16,21 @@ public class VendorInvoiceOutstandingResponseDTO {
     private BigDecimal totalCreditDebitNoteApplied;
     private BigDecimal totalOutstandingAmount;
     private List<OrganisationOutstanding> organisations;
+    private List<ClientVendorOutstanding> clientVendors;
+    private BigDecimal organisationOutstandingAmount;
+    private BigDecimal clientVendorOutstandingAmount;
+
+    @Getter
+    @AllArgsConstructor
+    public static class ClientVendorOutstanding {
+        private UUID clientVendorId;
+        private String clientVendorName;
+        private BigDecimal totalInvoiceAmount;
+        private BigDecimal receiptReceived;
+        private BigDecimal creditDebitNoteApplied;
+        private BigDecimal outstandingAmount;
+        private List<InvoiceOutstanding> invoices;
+    }
 
     @Getter
     @AllArgsConstructor

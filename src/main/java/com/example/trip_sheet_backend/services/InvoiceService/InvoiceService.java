@@ -33,10 +33,10 @@ public interface InvoiceService {
   VendorInvoiceOutstandingResponseDTO getVendorOutstanding(Tenant tokenTenant);
 
   VendorInvoiceOutstandingResponseDTO getVendorOutstandingForPeriod(Tenant tokenTenant, Long startDate, Long endDate,
-      UUID organisationId);
+      UUID organisationId, UUID clientVendorId);
 
   InvoiceOutstandingTotalsResponseDTO getVendorOutstandingTotalsForPeriod(Tenant tokenTenant, Long startDate,
-      Long endDate, UUID organisationId);
+      Long endDate, UUID organisationId, UUID clientVendorId);
 
   OrganisationVendorPayableResponseDTO getOrganisationPayables(Tenant tokenTenant);
 
