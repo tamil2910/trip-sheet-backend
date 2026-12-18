@@ -145,6 +145,7 @@ public class RateCardPackageService {
   @Transactional(rollbackFor = Exception.class)
   public RateCardPackage setDefault(UUID packageId, Tenant tenant, UUID actorId) {
     RateCardPackage selected = packages.findByIdAndIsDeletedFalse(packageId)
+        .filter(pkg -> pkg.getOwnerCumDriver() == null)
         .orElseThrow(() -> new IllegalArgumentException("Rate card package not found"));
     if (selected.getVendorPartner() != null) {
       VendorPartner link = selected.getVendorPartner();
@@ -179,6 +180,7 @@ public class RateCardPackageService {
   @Transactional(rollbackFor = Exception.class)
   public RateCardPackage update(UUID packageId, RateCardPackageUpdateRequestDTO body, Tenant tenant, UUID actorId) {
     RateCardPackage selected = packages.findByIdAndIsDeletedFalse(packageId)
+        .filter(pkg -> pkg.getOwnerCumDriver() == null)
         .orElseThrow(() -> new IllegalArgumentException("Rate card package not found"));
     VendorPartner partner = selected.getVendorPartner();
     VendorOrganisation organisation = selected.getVendorOrganisation();
@@ -255,6 +257,7 @@ public class RateCardPackageService {
       throw new IllegalArgumentException("Duplicate rateCardIds are not allowed");
     }
     RateCardPackage selected = packages.findByIdAndIsDeletedFalse(packageId)
+        .filter(pkg -> pkg.getOwnerCumDriver() == null)
         .orElseThrow(() -> new IllegalArgumentException("Rate card package not found"));
     VendorPartner partner = selected.getVendorPartner();
     VendorOrganisation organisation = selected.getVendorOrganisation();

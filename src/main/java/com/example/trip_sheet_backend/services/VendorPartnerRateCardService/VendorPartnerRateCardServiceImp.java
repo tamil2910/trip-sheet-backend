@@ -30,6 +30,7 @@ import com.example.trip_sheet_backend.repositories.VehicleTypeRepository;
 import com.example.trip_sheet_backend.repositories.VendorPartnerRateCardRepository;
 import com.example.trip_sheet_backend.repositories.VendorPartnerRepository;
 import com.example.trip_sheet_backend.services.RateCardPackageService.RateCardPackageService;
+import com.example.trip_sheet_backend.services.ConvertedOwnerFleet;
 
 @Service
 public class VendorPartnerRateCardServiceImp implements VendorPartnerRateCardService {
@@ -39,19 +40,21 @@ public class VendorPartnerRateCardServiceImp implements VendorPartnerRateCardSer
   private final VehicleTypeRepository vehicleTypeRepository;
   private final DutyTypeRepository dutyTypeRepository;
   private final RateCardPackageService rateCardPackageService;
+  private final ConvertedOwnerFleet convertedFleet;
 
   public VendorPartnerRateCardServiceImp(
       VendorPartnerRateCardRepository vendorPartnerRateCardRepository,
       VendorPartnerRepository vendorPartnerRepository,
       VehicleTypeRepository vehicleTypeRepository,
       DutyTypeRepository dutyTypeRepository,
-      RateCardPackageService rateCardPackageService
+      RateCardPackageService rateCardPackageService, ConvertedOwnerFleet convertedFleet
   ) {
     this.vendorPartnerRateCardRepository = vendorPartnerRateCardRepository;
     this.vendorPartnerRepository = vendorPartnerRepository;
     this.vehicleTypeRepository = vehicleTypeRepository;
     this.dutyTypeRepository = dutyTypeRepository;
     this.rateCardPackageService = rateCardPackageService;
+    this.convertedFleet = convertedFleet;
   }
 
   @Override
@@ -269,6 +272,7 @@ public class VendorPartnerRateCardServiceImp implements VendorPartnerRateCardSer
     VendorPartnerRateCard savedRateCard = vendorPartnerRateCardRepository.save(rateCard);
 
     syncVendorPartnerContractStatus(vendorPartner, approvedBy);
+    convertedFleet.activateIfApproved(vendorPartner, approvedBy);
 
     return savedRateCard;
   }
@@ -381,6 +385,7 @@ public class VendorPartnerRateCardServiceImp implements VendorPartnerRateCardSer
     }
 
     syncVendorPartnerContractStatus(vendorPartner, actedBy);
+    convertedFleet.activateIfApproved(vendorPartner, actedBy);
 
     return vendorPartnerRepository.findById(vendorPartnerId)
         .orElseThrow(() -> new RuntimeException("Vendor partner relationship not found after bulk review"));

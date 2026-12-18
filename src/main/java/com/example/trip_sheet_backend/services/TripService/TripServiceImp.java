@@ -318,6 +318,7 @@ public Trip createTrip(TripCreateRequestDTO createTripDto, Tenant tenant, UUID c
 
     trip.setVendor(vendor);
   }
+  validateOwnerAssignment(trip);
 
   // ✅ Passengers
   List<PeopleTenant> selectedPassengers = new ArrayList<>();
@@ -514,6 +515,9 @@ public Trip updateTrip(UUID tenantId, Tenant tokenTenant, UUID tripId, TripUpdat
   if (updateDto.getVehicleId() != null) {
     trip.setVehicle(resolveOptionalVehicle(updateDto.getVehicleId()));
   }
+  if (updateDto.getDriverId() != null || updateDto.getVehicleId() != null || updateDto.getVendorId() != null) {
+    validateOwnerAssignment(trip);
+  }
   if (updateDto.getDutyTypeId() != null) {
     trip.setDutyType(resolveDutyType(updateDto.getDutyTypeId()));
   }
@@ -693,6 +697,7 @@ public Trip assignTripToPartnerVendor(
   trip.setPreviousVendor(currentVendor);
   trip.setAssignedByVendor(currentVendor);
   trip.setVendor(partnerVendor);
+  validateOwnerAssignment(trip);
   trip.setIsShareToPartner(Boolean.TRUE.equals(payload.getIsShareToPartner()));
   trip.setPartnerResponseStatus(Boolean.TRUE.equals(payload.getIsShareToPartner())
       ? Trip.PartnerResponseStatus.PENDING
@@ -791,6 +796,7 @@ public Trip assignVendorToTrip(
   }
 
   trip.setVendor(selectedVendor);
+  validateOwnerAssignment(trip);
   if (updatedBy != null) {
     trip.setUpdatedBy(updatedBy.toString());
   }
@@ -862,6 +868,7 @@ public Trip allotTripToSupplier(Tenant tokenTenant, UUID tokenTenantId, UUID tri
   trip.setVendor(supplierLink.getPartnerVendor());
   trip.setDriver(driver);
   trip.setVehicle(vehicleMapping.getVehicle());
+  validateOwnerAssignment(trip);
   trip.setDispatchCenter(dispatchCenter);
   trip.setTripStatus(Trip.TripStatus.ALLOTTED);
   syncCurrentDelegationStatus(trip);
@@ -1498,6 +1505,20 @@ private DutyType resolveDutyType(String dutyTypeId) {
 private VehicleType resolveVehicleType(String vehicleTypeId) {
   return vehicleTypeRepository.findById(UUID.fromString(vehicleTypeId))
       .orElseThrow(() -> new RuntimeException("Invalid vehicle type"));
+}
+
+private void validateOwnerAssignment(Trip trip) {
+  if (trip.getDriver() == null && trip.getVehicle() == null) return;
+  UUID vendor = trip.getVendor() == null ? null : trip.getVendor().getId();
+  UUID driver = trip.getDriver() == null ? null : trip.getDriver().getId();
+  UUID vehicle = trip.getVehicle() == null ? null : trip.getVehicle().getId();
+  for (var owner : repository.lockAssignmentOwners(vendor, driver, vehicle)) {
+    if (!owner.isActive() || !owner.getTenant().getId().equals(vendor)
+        || !owner.getDriver().getId().equals(driver) || !owner.getVehicle().getId().equals(vehicle)) {
+      throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,
+          "Assign the active owner-cum-driver and owned vehicle together under their vendor");
+    }
+  }
 }
 
 private Driver resolveOptionalDriver(String driverId) {
@@ -2729,6 +2750,7 @@ private Long toLong(Object value) {
   }
 }
 
+@Transactional(rollbackFor = Exception.class)
 public Trip allotDriverVehicle(Tenant tokenTenant, UUID tokenTenantId, UserAccount user, UUID tripID,
     TripAllotRequestDTO allotData) {
     Trip trip = findTripForTenant(tokenTenantId, tripID);
@@ -2740,6 +2762,7 @@ public Trip allotDriverVehicle(Tenant tokenTenant, UUID tokenTenantId, UserAccou
 
      trip.setDriver(driver);
      trip.setVehicle(vehicle);
+     validateOwnerAssignment(trip);
      trip.setDispatchCenter(dispatchCenter);
      trip.setTripStatus(Trip.TripStatus.ALLOTTED);
      syncCurrentDelegationStatus(trip);
@@ -2750,6 +2773,7 @@ public Trip allotDriverVehicle(Tenant tokenTenant, UUID tokenTenantId, UserAccou
 
 }
 
+@Transactional(rollbackFor = Exception.class)
 public Trip reallotDriverVehicle(Tenant tokenTenant, UUID tokenTenantId, UserAccount user, UUID tripID,
     TripAllotRequestDTO allotData) {
     Trip trip = findTripForTenant(tokenTenantId, tripID);
@@ -2758,6 +2782,7 @@ public Trip reallotDriverVehicle(Tenant tokenTenant, UUID tokenTenantId, UserAcc
 
     trip.setDriver(resolveOptionalDriver(allotData.getDriverId()));
     trip.setVehicle(resolveOptionalVehicle(allotData.getVehicleId()));
+    validateOwnerAssignment(trip);
     trip.setDispatchCenter(resolveOptionalDispatchCenter(allotData.getDispatchCenterId()));
     trip.setTripStatus(Trip.TripStatus.ALLOTTED);
     syncCurrentDelegationStatus(trip);

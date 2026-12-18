@@ -60,6 +60,14 @@ public class PurchaseOrder extends BaseModel implements TenantScoped {
   @JoinColumn(name = "supplier_vendor_id")
   private Tenant supplierVendor;
 
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "owner_cum_driver_id")
+  private OwnerCumDriver ownerCumDriver;
+
+  public String getSupplierType() {
+    return ownerCumDriver == null ? "VENDOR" : "OWNER_CUM_DRIVER";
+  }
+
   private Integer lineItemCount;
 
   @Lob

@@ -29,6 +29,8 @@ public class PurchaseOrderResponseDTO {
   private String billToCode;
   private String billToGstin;
   private String billToAddress;
+  private String supplierType;
+  private UUID ownerCumDriverId;
   private String supplierName;
   private String supplierPhone;
   private String supplierAddress;
@@ -140,6 +142,8 @@ public class PurchaseOrderResponseDTO {
         entity.getBillToCode(),
         entity.getBillToGstin(),
         entity.getBillToAddress(),
+        entity.getSupplierType(),
+        entity.getOwnerCumDriver() == null ? null : entity.getOwnerCumDriver().getId(),
         entity.getSupplierName(),
         entity.getSupplierPhone(),
         entity.getSupplierAddress(),

@@ -12,6 +12,21 @@ import com.example.trip_sheet_backend.models.Trip;
 import com.example.trip_sheet_backend.models.Vehicle;
 
 public interface TripRepository extends BaseRepository<Trip, UUID> {
+  @Query("""
+      select count(t) > 0 from Trip t where t.vendor.id = :tenantId and t.isDeleted = false
+      and (t.driver.id = :driverId or t.vehicle.id = :vehicleId)
+      and t.tripStatus not in :finished
+      """)
+  boolean hasOpenOwnerTrips(UUID tenantId, UUID driverId, UUID vehicleId, List<Trip.TripStatus> finished);
+
+  @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+  @Query("""
+      select o from OwnerCumDriver o where (o.driver.id = :driverId or o.vehicle.id = :vehicleId)
+        and (o.isDeleted = false or o.tenant.id = :tenantId)
+      """)
+  List<com.example.trip_sheet_backend.models.OwnerCumDriver> lockAssignmentOwners(
+      UUID tenantId, UUID driverId, UUID vehicleId);
+
   String TRIP_VISIBILITY = """
       (
         trip.tenant.id = :tenantId

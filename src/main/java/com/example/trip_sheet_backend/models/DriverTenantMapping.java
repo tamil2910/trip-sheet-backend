@@ -41,6 +41,8 @@ public class DriverTenantMapping extends BaseModel implements TenantScoped {
 
   private Long linkedAt;
 
+  private Boolean isOwnerCumDriver = false;
+
   @Override
   public Tenant getTenant() {
     return tenant;

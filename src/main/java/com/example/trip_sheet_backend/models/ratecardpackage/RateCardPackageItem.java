@@ -32,4 +32,15 @@ public class RateCardPackageItem extends BaseModel {
   @ManyToOne
   @JoinColumn(name = "vendor_organisation_rate_card_id")
   private VendorOrganisationRateCard vendorOrganisationRateCard;
+
+  @ManyToOne
+  @JoinColumn(name = "owner_duty_type_id")
+  private com.example.trip_sheet_backend.models.DutyType ownerDutyType;
+
+  @jakarta.persistence.Column(precision = 14, scale = 2)
+  private java.math.BigDecimal baseFare;
+  @jakarta.persistence.Column(precision = 14, scale = 2)
+  private java.math.BigDecimal extraKmCharges;
+  @jakarta.persistence.Column(precision = 14, scale = 2)
+  private java.math.BigDecimal extraHrCharges;
 }

@@ -14,6 +14,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.transaction.annotation.Transactional;
 
 import jakarta.persistence.criteria.Join;
@@ -58,7 +60,8 @@ public class InvoiceServiceImp implements InvoiceService {
       Predicate organisation = cb.equal(trip.join("organisation", JoinType.LEFT).get("id"), tokenTenant.getId());
       Predicate clientVendorAccessPredicate = cb.equal(trip.join("clientVendor", JoinType.LEFT).get("id"), tokenTenant.getId());
       Predicate vendor = cb.equal(trip.join("vendor", JoinType.LEFT).get("id"), tokenTenant.getId());
-      predicates.add(cb.or(invoiceTenant, organisation, clientVendorAccessPredicate, vendor));
+      predicates.add(cb.or(invoiceTenant, cb.and(cb.isNull(purchaseOrder.get("ownerCumDriver")),
+          cb.or(organisation, clientVendorAccessPredicate, vendor))));
 
       Join<Object, Object> passengers = trip.join("passengers", JoinType.LEFT);
       Join<Object, Object> driver = trip.join("driver", JoinType.LEFT);
@@ -277,8 +280,10 @@ public class InvoiceServiceImp implements InvoiceService {
     LinkedHashMap<UUID, VendorPayableAccumulator> vendors = new LinkedHashMap<>();
     for (Invoice invoice : invoiceRepository.findOutstandingInvoicesForBuyer(tokenTenant.getId())) {
       Tenant vendor = invoice.getTenant();
-      VendorPayableAccumulator group = vendors.computeIfAbsent(vendor.getId(),
-          ignored -> new VendorPayableAccumulator(vendor));
+      var owner = invoice.getPurchaseOrder().getOwnerCumDriver();
+      UUID supplierId = owner == null ? vendor.getId() : owner.getId();
+      VendorPayableAccumulator group = vendors.computeIfAbsent(supplierId,
+          ignored -> new VendorPayableAccumulator(invoice));
       BigDecimal invoiceAmount = amount(invoice.getPurchaseOrder().getTotalAmount());
       BigDecimal receipts = amount(invoice.getReceiptAppliedAmount());
       BigDecimal notes = amount(invoice.getCreditDebitNoteAppliedAmount());
@@ -298,15 +303,24 @@ public class InvoiceServiceImp implements InvoiceService {
   @Override
   @Transactional(readOnly = true)
   public OrganisationVendorPayableTotalsResponseDTO getOrganisationPayableTotalsForPeriod(Tenant tokenTenant,
-      Long startDate, Long endDate, UUID vendorId) {
+      Long startDate, Long endDate, UUID vendorId, String supplierType) {
     validateBuyerTenant(tokenTenant);
+    if (supplierType != null) {
+      supplierType = supplierType.trim().toUpperCase(Locale.ROOT);
+      if (!"VENDOR".equals(supplierType) && !"OWNER_CUM_DRIVER".equals(supplierType)) {
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "supplierType must be VENDOR or OWNER_CUM_DRIVER");
+      }
+      if (vendorId != null && "OWNER_CUM_DRIVER".equals(supplierType)) {
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "vendorId cannot be used with OWNER_CUM_DRIVER");
+      }
+    }
     InvoicePeriod period = invoicePeriod(startDate, endDate);
     BigDecimal totalInvoiceAmount = BigDecimal.ZERO;
     BigDecimal totalReceiptReceived = BigDecimal.ZERO;
     BigDecimal totalCreditDebitNoteApplied = BigDecimal.ZERO;
     BigDecimal totalPayableAmount = BigDecimal.ZERO;
     for (Invoice invoice : invoiceRepository.findOutstandingInvoicesForBuyerWithinPeriod(tokenTenant.getId(),
-        vendorId, period.startMillis(), period.endMillis())) {
+        vendorId, supplierType, period.startMillis(), period.endMillis())) {
       BigDecimal invoiceAmount = amount(invoice.getPurchaseOrder().getTotalAmount());
       totalInvoiceAmount = totalInvoiceAmount.add(invoiceAmount);
       totalReceiptReceived = totalReceiptReceived.add(amount(invoice.getReceiptAppliedAmount()));
@@ -386,14 +400,14 @@ public class InvoiceServiceImp implements InvoiceService {
   }
 
   private static class VendorPayableAccumulator {
-    private final Tenant vendor;
+    private final Invoice first;
     private final List<OrganisationVendorPayableResponseDTO.InvoicePayable> invoices = new ArrayList<>();
     private BigDecimal invoiceAmount = BigDecimal.ZERO;
     private BigDecimal receipts = BigDecimal.ZERO;
     private BigDecimal notes = BigDecimal.ZERO;
     private BigDecimal payable = BigDecimal.ZERO;
 
-    private VendorPayableAccumulator(Tenant vendor) { this.vendor = vendor; }
+    private VendorPayableAccumulator(Invoice first) { this.first = first; }
     private void add(OrganisationVendorPayableResponseDTO.InvoicePayable invoice) {
       invoices.add(invoice);
       invoiceAmount = invoiceAmount.add(invoice.getInvoiceAmount());
@@ -402,7 +416,13 @@ public class InvoiceServiceImp implements InvoiceService {
       payable = payable.add(invoice.getPayableAmount());
     }
     private OrganisationVendorPayableResponseDTO.VendorPayable toResponse() {
-      return new OrganisationVendorPayableResponseDTO.VendorPayable(vendor.getId(), vendor.getTenantName(),
+      var po = first.getPurchaseOrder();
+      var owner = po.getOwnerCumDriver();
+      Tenant vendor = first.getTenant();
+      return new OrganisationVendorPayableResponseDTO.VendorPayable(
+          owner == null ? vendor.getId() : null, owner == null ? vendor.getTenantName() : po.getSupplierName(),
+          po.getSupplierType(), owner == null ? null : owner.getId(),
+          owner == null ? null : owner.getDriver().getId(), owner == null ? null : owner.getRegistrationNumber(),
           invoiceAmount, receipts, notes, payable, invoices);
     }
   }
@@ -421,6 +441,9 @@ public class InvoiceServiceImp implements InvoiceService {
   private void validateInvoiceAccess(Invoice invoice, Tenant tokenTenant) {
     if (sameTenant(tokenTenant, invoice.getTenant())) {
       return;
+    }
+    if (invoice.getPurchaseOrder() != null && invoice.getPurchaseOrder().getOwnerCumDriver() != null) {
+      throw new RuntimeException("Invoice is not accessible for this tenant");
     }
     if (invoice.getPurchaseOrder() != null && invoice.getPurchaseOrder().getTripSummary() != null
         && invoice.getPurchaseOrder().getTripSummary().getTripId() != null

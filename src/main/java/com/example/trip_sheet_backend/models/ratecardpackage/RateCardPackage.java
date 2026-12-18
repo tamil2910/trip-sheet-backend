@@ -40,6 +40,10 @@ public class RateCardPackage extends BaseModel {
   @JoinColumn(name = "vendor_organisation_id")
   private VendorOrganisation vendorOrganisation;
 
+  @ManyToOne
+  @JoinColumn(name = "owner_cum_driver_id")
+  private com.example.trip_sheet_backend.models.OwnerCumDriver ownerCumDriver;
+
   @OneToMany(mappedBy = "rateCardPackage", cascade = CascadeType.ALL, orphanRemoval = true)
   private List<RateCardPackageItem> items = new ArrayList<>();
 }

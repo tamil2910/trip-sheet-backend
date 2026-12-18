@@ -48,6 +48,12 @@ public class TripCompletionWorkflowService {
     }
 
     try {
+      tripBillingService.generateOwnerCumDriverPurchaseOrder(tripId);
+    } catch (Exception ex) {
+      log.error("Failed to generate owner-cum-driver PO for completed trip {}", tripId, ex);
+    }
+
+    try {
       tripBillingService.finalizeDelegationFinancialSnapshots(tripId);
     } catch (Exception ex) {
       log.error("Failed to finalize delegation financial snapshots for trip {}", tripId, ex);

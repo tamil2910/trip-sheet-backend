@@ -4,13 +4,17 @@ This document describes how a Purchase Order (PO) is created after a trip is com
 
 ## Result
 
-Each completed parent trip or child trip creates one PO only.
+Each completed parent or child trip can generate a client PO, a payable PO for each direct vendor delegation, and one owner-cum-driver PO when the executing vendor, driver and vehicle match a registered ownership record. PO numbers use the existing vendor numbering rules.
 
-The PO number is:
+## Owner-cum-driver payables
 
-```text
-PO-{tripCode}
-```
+The executing vendor issues a standard PO using the owner's default package and matching duty type. The PO includes the base fare, extra kilometres and hours, and trip reimbursements. Owner rates currently have no tax or allowance configuration. A missing duty rate logs a billing error without rolling back client billing. Repeated completion callbacks skip existing active owner POs.
+
+The executing vendor approves the PO through `PUT /purchase-orders/{id}/approve`. POs combined for the same owner are approved through their combined PO. Approval creates an invoice under the executing vendor. The owner relationship identifies the supplier. The invoice becomes payable on approval and does not count as vendor revenue.
+
+- `GET /invoices/payables` groups these invoices in `vendors` by `ownerCumDriverId`. Each owner group has `supplierType=OWNER_CUM_DRIVER`, a null `vendorId`, the driver name in `vendorName`, `driverId` and `vehicleNumber`.
+- `GET /invoices/payables-only/filter?startDate=1796063400&endDate=1798741799` includes owner and vendor balances for invoice dates in the inclusive Unix-second range. Supplying `vendorId` selects only that vendor's invoices.
+- Append `&supplierType=VENDOR` for vendor invoices or `&supplierType=OWNER_CUM_DRIVER` for owner-driver invoices. Values are case-insensitive. Unknown values and combining `vendorId` with `OWNER_CUM_DRIVER` return HTTP 400. All valid filters return the same four totals.
 
 If a trip needs to be shared across cost centres, the cost-centre amounts are saved as allocation rows inside that same PO. They do not create additional PO numbers.
 
@@ -21,7 +25,7 @@ Trip drop / completion
   -> trip status becomes COMPLETED
   -> database transaction commits
   -> after-commit callback runs
-  -> TripBillingService generates one PO
+  -> TripBillingService generates the applicable POs
   -> PO status is GENERATED
 ```
 
@@ -32,8 +36,8 @@ More specifically:
 3. `processAfterTripCompletion(...)` registers its work to run only after the database transaction commits.
 4. After a successful commit, `TripBillingService.generatePurchaseOrdersForTrip(...)` is called.
 5. The service loads the trip summary, pricing setup, rate card, taxes, and trip charges.
-6. If an active PO already exists for that trip summary, no new PO is created.
-7. Otherwise, a single PO is created with status `GENERATED`.
+6. Existing orders are checked separately for each billing relationship.
+7. Each new PO starts with status `GENERATED`.
 
 If the trip-completion transaction rolls back, PO creation does not run.
 

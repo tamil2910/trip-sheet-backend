@@ -19,6 +19,67 @@ class LocalBillingTest {
   private final TripSummary summary = new TripSummary();
   private final DispatchCenter center = new DispatchCenter();
 
+  @Test
+  void pricesOwnerSeparatelyAndSkipsRepeatedCompletion() {
+    var orders = mock(PurchaseOrderRepository.class);
+    var numbers = mock(PurchaseOrderNumberRuleRepository.class);
+    var summaries = mock(TripSummaryRepository.class);
+    var tenants = mock(TenantRepository.class);
+    var trips = mock(TripRepository.class);
+    var packages = mock(RateCardPackageRepository.class);
+    var service = new TripBillingService(orders, numbers, summaries, tenants, trips, null,
+        null, null, null, null, null, packages, null, null);
+    var vendor = new Tenant();
+    vendor.setId(UUID.randomUUID());
+    var trip = new Trip();
+    trip.setId(UUID.randomUUID());
+    trip.setTripStatus(Trip.TripStatus.COMPLETED);
+    trip.setVendor(vendor);
+    trip.setDriver(new Driver());
+    trip.getDriver().setId(UUID.randomUUID());
+    trip.getDriver().setFullName("Ramesh");
+    trip.setVehicle(new Vehicle());
+    trip.getVehicle().setId(UUID.randomUUID());
+    var duty = new DutyType();
+    duty.setId(UUID.randomUUID());
+    duty.setTypeOfDuty(DutyType.typeDuty.LOCAL);
+    trip.setDutyType(duty);
+    summary.setTripId(trip);
+    summary.setId(UUID.randomUUID());
+    summary.setTripExtraKm(10L);
+    summary.setTripExtraHr(1L);
+    var pkg = new com.example.trip_sheet_backend.models.ratecardpackage.RateCardPackage();
+    pkg.setOwnerCumDriver(new OwnerCumDriver());
+    pkg.setName("Ramesh - KA01AB1234");
+    var rate = new com.example.trip_sheet_backend.models.ratecardpackage.RateCardPackageItem();
+    rate.setOwnerDutyType(duty);
+    rate.setBaseFare(BigDecimal.valueOf(1500));
+    rate.setExtraKmCharges(BigDecimal.valueOf(15));
+    rate.setExtraHrCharges(BigDecimal.valueOf(100));
+    pkg.getItems().add(rate);
+    when(trips.findById(trip.getId())).thenReturn(Optional.of(trip));
+    when(summaries.findByTripId_Id(trip.getId())).thenReturn(Optional.of(summary));
+    when(packages.findOwnerPackage(vendor.getId(), trip.getDriver().getId(), trip.getVehicle().getId()))
+        .thenReturn(Optional.of(pkg));
+    when(tenants.findByIdForUpdate(vendor.getId())).thenReturn(Optional.of(vendor));
+    when(numbers.findWithLockByVendor_IdAndIsDefaultTrueAndIsDeletedFalse(any()))
+        .thenReturn(Optional.of(mock(PurchaseOrderNumberRule.class)));
+    var client = new PurchaseOrder();
+    when(orders.findByTripSummary_IdAndIsDeletedFalse(summary.getId())).thenReturn(List.of(client));
+    service.generateOwnerCumDriverPurchaseOrder(trip.getId());
+    var capture = org.mockito.ArgumentCaptor.forClass(PurchaseOrder.class);
+    verify(orders).save(capture.capture());
+    var po = capture.getValue();
+    assertEquals("OWNER_CUM_DRIVER", po.getSupplierType());
+    assertEquals("Ramesh", po.getSupplierName());
+    assertEquals(vendor, po.getTenant());
+    assertEquals(pkg.getName(), po.getRateCardPackageName());
+    assertEquals(new BigDecimal("1750.00"), po.getTotalAmount());
+    when(orders.findByTripSummary_IdAndIsDeletedFalse(summary.getId())).thenReturn(List.of(client, po));
+    service.generateOwnerCumDriverPurchaseOrder(trip.getId());
+    verify(orders, times(1)).save(any());
+  }
+
   @BeforeEach
   void setup() {
     summary.setTripStartKmOdo(100L);

@@ -26,6 +26,7 @@ import com.example.trip_sheet_backend.models.Vehicle;
 import com.example.trip_sheet_backend.models.VehicleDriverMapping;
 import com.example.trip_sheet_backend.models.VehicleTenantMapping;
 import com.example.trip_sheet_backend.repositories.DriverTenantMappingRepository;
+import com.example.trip_sheet_backend.repositories.OwnerCumDriverRepository;
 import com.example.trip_sheet_backend.repositories.VehicleDriverMappingRepository;
 import com.example.trip_sheet_backend.repositories.VehicleTenantMappingRepository;
 import com.example.trip_sheet_backend.services.DriverService.DriverService;
@@ -40,6 +41,7 @@ public class VehicleDriverServiceImp extends BaseServiceImp<VehicleDriverMapping
   private final VehicleService vehicleService;
   private final DriverService driverService;
   private final DriverTenantMappingRepository driverTenantMappingRepository;
+  private final OwnerCumDriverRepository owners;
   private final VehicleTenantMappingRepository vehicleTenantMappingRepository;
 
   public VehicleDriverServiceImp(
@@ -47,6 +49,7 @@ public class VehicleDriverServiceImp extends BaseServiceImp<VehicleDriverMapping
       VehicleService vehicleService,
       DriverService driverService,
       DriverTenantMappingRepository driverTenantMappingRepository,
+      OwnerCumDriverRepository owners,
       VehicleTenantMappingRepository vehicleTenantMappingRepository
   ) {
     super(repository);
@@ -54,6 +57,7 @@ public class VehicleDriverServiceImp extends BaseServiceImp<VehicleDriverMapping
     this.vehicleService = vehicleService;
     this.driverService = driverService;
     this.driverTenantMappingRepository = driverTenantMappingRepository;
+    this.owners = owners;
     this.vehicleTenantMappingRepository = vehicleTenantMappingRepository;
   }
 
@@ -124,6 +128,7 @@ public class VehicleDriverServiceImp extends BaseServiceImp<VehicleDriverMapping
         tokenTenant.getId()
     ).orElseThrow(() -> new RuntimeException("Vehicle-driver mapping not found for this tenant"));
 
+    rejectOwnershipChange(dto.getDriverId(), dto.getVehicleId());
     mapping.setIsActive(false);
     mapping.setUpdatedBy(updatedBy.toString());
     return VehicleDriverMappingResponseDto.fromEntity(repository.save(mapping));
@@ -150,7 +155,15 @@ public class VehicleDriverServiceImp extends BaseServiceImp<VehicleDriverMapping
     return response;
   }
 
-  private VehicleDriverMapping createOrActivateVehicleDriverMapping(
+  private void rejectOwnershipChange(UUID driverId, UUID vehicleId) {
+    if (owners.existsByDriver_IdOrVehicle_Id(driverId, vehicleId)) {
+      throw new org.springframework.web.server.ResponseStatusException(
+          org.springframework.http.HttpStatus.CONFLICT,
+          "Owner-cum-driver mappings are fixed. Convert to Vendor Partner for additional vehicles.");
+    }
+  }
+
+  public VehicleDriverMapping createOrActivateVehicleDriverMapping(
       Tenant tokenTenant,
       UUID vehicleId,
       UUID driverId,
@@ -158,6 +171,7 @@ public class VehicleDriverServiceImp extends BaseServiceImp<VehicleDriverMapping
   ) {
     validateTenant(tokenTenant);
 
+    rejectOwnershipChange(driverId, vehicleId);
     DriverTenantMapping driverTenantMapping = driverTenantMappingRepository
         .findByTenant_IdAndDriver_Id(tokenTenant.getId(), driverId)
         .orElseThrow(() -> new RuntimeException("Driver is not linked to this tenant"));
@@ -234,6 +248,7 @@ public class VehicleDriverServiceImp extends BaseServiceImp<VehicleDriverMapping
   @Transactional(rollbackFor = Exception.class)
   public VehicleDriverMapping linkDriverWithVehicle(Driver driver, Vehicle vehicle, UserAccount updatedBy, Tenant tenant) {
 
+    rejectOwnershipChange(driver.getId(), vehicle.getId());
     Boolean isExist = repository.existsByDriverIdAndVehicleIdNotAndTenantIdAndIsActiveTrue(driver.getId(), vehicle.getId(), tenant.getId());
     if (isExist) {
       throw new RuntimeException("Driver is already linked with another vehicle for the given tenant");
@@ -268,6 +283,7 @@ public class VehicleDriverServiceImp extends BaseServiceImp<VehicleDriverMapping
   @Transactional(rollbackFor = Exception.class)
   public VehicleDriverMapping unlinkDriverWithVehicle(UUID driverId, UUID vehicleId, UUID updatedBy, UUID tenantId) {
 
+    rejectOwnershipChange(driverId, vehicleId);
     Boolean isExist = repository.existsByDriverIdAndVehicleIdAndTenantIdAndIsActiveTrue(driverId, vehicleId, tenantId);
     if (!isExist) {
       throw new RuntimeException("Driver is not linked with the vehicle for the given tenant");

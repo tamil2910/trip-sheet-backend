@@ -124,9 +124,10 @@ public class InvoiceController {
       @RequestParam(required = false) Long startDate,
       @RequestParam(required = false) Long endDate,
       @RequestParam(required = false) UUID vendorId,
+      @RequestParam(required = false) String supplierType,
       HttpServletRequest request) {
     return ResponseEntity.ok(new ApiResponse<>(true, "Vendor payable totals fetched successfully",
-        invoiceService.getOrganisationPayableTotalsForPeriod(tenant(request), startDate, endDate, vendorId)));
+        invoiceService.getOrganisationPayableTotalsForPeriod(tenant(request), startDate, endDate, vendorId, supplierType)));
   }
 
   @GetMapping("/{purchaseOrderId}")

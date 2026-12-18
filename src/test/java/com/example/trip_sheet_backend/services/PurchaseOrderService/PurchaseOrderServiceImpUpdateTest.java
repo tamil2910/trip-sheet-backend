@@ -42,7 +42,28 @@ class PurchaseOrderServiceImpUpdateTest {
   @Mock private TripDelegationFinancialSnapshotSyncService delegationFinancialSnapshotSyncService;
   @Mock private TripDelegationFinancialSnapshotRepository delegationFinancialSnapshotRepository;
 
+  @org.mockito.InjectMocks
   private PurchaseOrderServiceImp purchaseOrderService;
+
+  @Test
+  void onlyExecutingVendorApprovesOwnerInvoice() {
+    var vendor = new Tenant();
+    vendor.setId(UUID.randomUUID());
+    vendor.setTenantType(Tenant.TenantType.VENDOR);
+    var order = new PurchaseOrder();
+    order.setId(UUID.randomUUID());
+    order.setTenant(vendor);
+    order.setOwnerCumDriver(new com.example.trip_sheet_backend.models.OwnerCumDriver());
+    order.setOrderNumber("PO-123");
+    when(purchaseOrderRepository.findById(order.getId())).thenReturn(Optional.of(order));
+    org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class, () ->
+        purchaseOrderService.approvePurchaseOrder(order.getId(), new Tenant(), null));
+    when(invoiceRepository.save(any())).thenAnswer(call -> call.getArgument(0));
+    var invoice = purchaseOrderService.approvePurchaseOrder(order.getId(), vendor, UUID.randomUUID());
+    assertEquals(vendor, invoice.getTenant());
+    assertEquals("INV-123", invoice.getInvoiceNumber());
+    assertEquals(PurchaseOrder.PurchaseOrderStatus.INVOICED, order.getStatus());
+  }
 
   @Test
   void updatePurchaseOrderUpdatesAmountsAndReplacesTypedLineItems() throws Exception {
@@ -93,6 +114,16 @@ class PurchaseOrderServiceImpUpdateTest {
     assertEquals("taxable", snapshot.path("taxableItems").get(0).path("type").asText());
     assertEquals("Extra service", snapshot.path("taxableItems").get(0).path("name").asText());
     assertEquals("non-taxable", snapshot.path("nonTaxableItems").get(0).path("type").asText());
+
+    var base = new com.example.trip_sheet_backend.dtos.PurchaseOrderDtos.PurchaseOrderLineItemUpdateDTO();
+    base.setName("Base Fare");
+    base.setType("taxable");
+    base.setRate(new BigDecimal("125.00"));
+    base.setQty(BigDecimal.ONE);
+    base.setAmount(base.getRate());
+    body.setLineItems(java.util.List.of(base));
+    purchaseOrderService.updatePurchaseOrder(orderId, body, tenant, null);
+    assertEquals(new BigDecimal("125.00"), order.getTotalAmount());
 
     body.setLineItems(java.util.List.of());
     purchaseOrderService.updatePurchaseOrder(orderId, body, tenant, null);

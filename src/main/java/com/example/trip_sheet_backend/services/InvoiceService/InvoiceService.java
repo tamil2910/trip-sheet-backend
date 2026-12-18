@@ -41,5 +41,5 @@ public interface InvoiceService {
   OrganisationVendorPayableResponseDTO getOrganisationPayables(Tenant tokenTenant);
 
   OrganisationVendorPayableTotalsResponseDTO getOrganisationPayableTotalsForPeriod(Tenant tokenTenant, Long startDate,
-      Long endDate, UUID vendorId);
+      Long endDate, UUID vendorId, String supplierType);
 }

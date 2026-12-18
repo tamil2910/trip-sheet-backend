@@ -112,7 +112,8 @@ public class PurchaseOrderServiceImp implements PurchaseOrderService {
       } else {
         Predicate supplierId = cb.equal(root.join("supplierVendor", JoinType.LEFT).get("id"), tokenTenant.getId());
         Predicate buyerId = cb.equal(root.join("tenant", JoinType.LEFT).get("id"), tokenTenant.getId());
-        Predicate legacySupplierName = cb.equal(root.get("supplierName"), tokenTenant.getTenantName());
+        Predicate legacySupplierName = cb.and(cb.isNull(root.get("ownerCumDriver")),
+            cb.equal(root.get("supplierName"), tokenTenant.getTenantName()));
         predicates.add(cb.or(supplierId, buyerId, legacySupplierName));
       }
 
@@ -185,7 +186,7 @@ public class PurchaseOrderServiceImp implements PurchaseOrderService {
 
     applyUpdateFields(purchaseOrder, body);
     if (body.getLineItems() != null) {
-      recalculateLineItemTotals(purchaseOrder, body.getLineItems());
+      recalculateLineItemTotals(purchaseOrder, body.getLineItems(), body.getBaseFareTotal());
     }
     if (updatedBy != null) {
       purchaseOrder.setUpdatedBy(updatedBy.toString());
@@ -218,6 +219,13 @@ public class PurchaseOrderServiceImp implements PurchaseOrderService {
   public Invoice approvePurchaseOrder(UUID purchaseOrderId, Tenant approvingTenant, UUID approvingUserId) {
     validateTenant(approvingTenant);
 
+    PurchaseOrder purchaseOrder = purchaseOrderRepository.findById(purchaseOrderId)
+        .filter(order -> !Boolean.TRUE.equals(order.getIsDeleted()))
+        .orElseThrow(() -> new RuntimeException("Purchase order not found"));
+    Invoice.ApprovalSide approvalSide = resolveApprovalSide(purchaseOrder, approvingTenant);
+    if (purchaseOrder.getOwnerCumDriver() != null && purchaseOrder.getCombinedPurchaseOrder() != null) {
+      throw new RuntimeException("Approve the combined owner-cum-driver PO instead");
+    }
     List<Invoice> existingInvoices = invoiceRepository
         .findByPurchaseOrder_IdAndIsDeletedFalseOrderByCreatedAtDesc(purchaseOrderId);
     Invoice existingInvoice = existingInvoices.isEmpty() ? null : existingInvoices.get(0);
@@ -225,14 +233,10 @@ public class PurchaseOrderServiceImp implements PurchaseOrderService {
       return existingInvoice;
     }
 
-    PurchaseOrder purchaseOrder = purchaseOrderRepository.findById(purchaseOrderId)
-        .filter(order -> !Boolean.TRUE.equals(order.getIsDeleted()))
-        .orElseThrow(() -> new RuntimeException("Purchase order not found"));
     if (purchaseOrder.getStatus() == PurchaseOrder.PurchaseOrderStatus.REJECTED) {
       throw new RuntimeException("Rejected purchase orders cannot be approved");
     }
 
-    Invoice.ApprovalSide approvalSide = resolveApprovalSide(purchaseOrder, approvingTenant);
     Invoice invoice = new Invoice();
     invoice.setPurchaseOrder(purchaseOrder);
     invoice.setTenant(resolveInvoiceTenant(purchaseOrder, approvingTenant));
@@ -283,6 +287,7 @@ public class PurchaseOrderServiceImp implements PurchaseOrderService {
     combined.setBillingPeriodEnd(sourceOrders.stream().map(PurchaseOrder::getBillingPeriodEnd).filter(java.util.Objects::nonNull)
         .max(Long::compareTo).orElse(null));
     copyPartyDetails(first, combined);
+    combined.setOwnerCumDriver(first.getOwnerCumDriver());
     combined.setLineItemCount(sourceOrders.stream().map(PurchaseOrder::getLineItemCount).filter(java.util.Objects::nonNull)
         .mapToInt(Integer::intValue).sum());
     combined.setTaxableSubTotal(sum(sourceOrders, PurchaseOrder::getTaxableSubTotal));
@@ -345,6 +350,13 @@ public class PurchaseOrderServiceImp implements PurchaseOrderService {
   private void validateCombinable(PurchaseOrder source, PurchaseOrder first, Tenant vendor) {
     if (Boolean.TRUE.equals(source.getIsDeleted()) || source.getCombinedPurchaseOrder() != null) {
       throw new RuntimeException("Purchase order is already combined or deleted: " + source.getId());
+    }
+    if (first.getOwnerCumDriver() != null || source.getOwnerCumDriver() != null) {
+      if (first.getOwnerCumDriver() == null || source.getOwnerCumDriver() == null
+          || !first.getOwnerCumDriver().getId().equals(source.getOwnerCumDriver().getId())
+          || !sameTenant(source.getTenant(), vendor)) {
+        throw new RuntimeException("Only POs for the same owner-cum-driver can be combined");
+      }
     }
     if (source.getStatus() != PurchaseOrder.PurchaseOrderStatus.GENERATED) {
       throw new RuntimeException("Only generated purchase orders can be combined");
@@ -600,8 +612,12 @@ public class PurchaseOrderServiceImp implements PurchaseOrderService {
     }
   }
 
-  private void recalculateLineItemTotals(PurchaseOrder purchaseOrder, List<PurchaseOrderLineItemUpdateDTO> lineItems) {
-    BigDecimal taxableSubTotal = BigDecimal.ZERO;
+  private void recalculateLineItemTotals(PurchaseOrder purchaseOrder, List<PurchaseOrderLineItemUpdateDTO> lineItems,
+      BigDecimal explicitBaseFare) {
+    // Some clients send the base fare separately and list only the additional charges.
+    boolean includesBaseFare = lineItems.stream().anyMatch(item ->
+        "basefare".equalsIgnoreCase(item.getDisplayName().replaceAll("[^A-Za-z0-9]", "")));
+    BigDecimal taxableSubTotal = includesBaseFare ? BigDecimal.ZERO : currency(explicitBaseFare);
     BigDecimal nonTaxableTotal = BigDecimal.ZERO;
     for (PurchaseOrderLineItemUpdateDTO item : lineItems) {
       if (item == null || item.getType() == null || item.getLineTotal() == null) {
@@ -651,7 +667,8 @@ public class PurchaseOrderServiceImp implements PurchaseOrderService {
     boolean vendorAccess = tokenTenant.getTenantType() == Tenant.TenantType.VENDOR
         && (sameTenant(order.getTenant(), tokenTenant)
             || sameTenant(order.getSupplierVendor(), tokenTenant)
-            || (order.getSupplierVendor() == null && tokenTenant.getTenantName().equals(order.getSupplierName())));
+            || (order.getOwnerCumDriver() == null && order.getSupplierVendor() == null
+                && tokenTenant.getTenantName().equals(order.getSupplierName())));
     if (!organisationAccess && !vendorAccess) {
       throw new RuntimeException("Purchase order not found");
     }
@@ -659,6 +676,13 @@ public class PurchaseOrderServiceImp implements PurchaseOrderService {
   }
 
   private Invoice.ApprovalSide resolveApprovalSide(PurchaseOrder purchaseOrder, Tenant approvingTenant) {
+    if (purchaseOrder.getOwnerCumDriver() != null) {
+      if (approvingTenant.getTenantType() != Tenant.TenantType.VENDOR
+          || !sameTenant(approvingTenant, purchaseOrder.getTenant())) {
+        throw new RuntimeException("Only the executing vendor can approve an owner-cum-driver PO");
+      }
+      return Invoice.ApprovalSide.VENDOR;
+    }
     // A delegated PO is owned by the payer but is approved and invoiced by its
     // supplier.  Do this check before consulting trip.vendor, which may point
     // to a later vendor in a multi-hop delegation.
@@ -683,6 +707,7 @@ public class PurchaseOrderServiceImp implements PurchaseOrderService {
   }
 
   private Tenant resolveInvoiceTenant(PurchaseOrder purchaseOrder, Tenant approvingTenant) {
+    if (purchaseOrder.getOwnerCumDriver() != null) return purchaseOrder.getTenant();
     if (purchaseOrder.getSupplierVendor() != null) {
       return purchaseOrder.getSupplierVendor();
     }
@@ -711,6 +736,7 @@ public class PurchaseOrderServiceImp implements PurchaseOrderService {
   }
 
   private long paymentTimelineInDays(PurchaseOrder purchaseOrder) {
+    if (purchaseOrder.getOwnerCumDriver() != null) return 0;
     if (purchaseOrder.getTripSummary() == null || purchaseOrder.getTripSummary().getTripId() == null) {
       return 0;
     }

@@ -24,6 +24,10 @@ public class OrganisationVendorPayableResponseDTO {
     public static class VendorPayable {
         private UUID vendorId;
         private String vendorName;
+        private String supplierType;
+        private UUID ownerCumDriverId;
+        private UUID driverId;
+        private String vehicleNumber;
         private BigDecimal totalInvoiceAmount;
         private BigDecimal receiptReceived;
         private BigDecimal creditDebitNoteApplied;
