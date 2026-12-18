@@ -87,10 +87,6 @@ Conversion immediately archives the owner record and creates supplier driver and
 
 ## Deployment and permissions
 
-Apply the migrations once in this order.
-
-1. `database/migrations/20261218_add_owner_cum_drivers.sql`
-2. `database/migrations/20261218b_owner_cum_driver_purchase_orders.sql`
-3. `database/migrations/20261218c_owner_cum_driver_lifecycle.sql`
+Spring runs `sql/owner-cum-driver.sql` after `sql/schema.sql` and before Hibernate validation. On the first startup the database user needs permission to create and alter tables. Existing driver memberships default to `is_owner_cum_driver = false`. The script skips previously applied changes. Do not rerun the three one-time 20261218 migration files after automatic initialization.
 
 The endpoints use `CAN_CREATE_VEHICLEDRIVERMAPPING`, `CAN_READ_VEHICLEDRIVERMAPPING`, `CAN_UPDATE_VEHICLEDRIVERMAPPING` and `CAN_DELETE_VEHICLEDRIVERMAPPING` for their corresponding operations. Conversion requires update access and `CAN_CREATE_TENANT`.
