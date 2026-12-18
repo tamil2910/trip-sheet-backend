@@ -59,6 +59,9 @@ import com.example.trip_sheet_backend.services.TripService.TripDelegationFinanci
 @Service
 public class TripBillingService {
 
+  @org.springframework.beans.factory.annotation.Value("${billing.local.dispatch-radius-km:50}")
+  private double dispatchRadiusKm = 50;
+
   private static final Logger log = LoggerFactory.getLogger(TripBillingService.class);
 
   private static final BigDecimal ONE_HUNDRED = new BigDecimal("100");
@@ -256,8 +259,23 @@ public class TripBillingService {
     snapshot.setCalculatedAt(null);
   }
 
+  // Older delegation snapshots only stored the rate-card reference.
+  private LocalBilling readLocalBilling(JsonNode values, String id) throws JsonProcessingException {
+    if (values.has("localBilling")) {
+      return OBJECT_MAPPER.treeToValue(values.get("localBilling"), LocalBilling.class);
+    }
+    if (id == null) return null;
+    UUID cardId = UUID.fromString(id);
+    return "VENDOR_ORGANISATION".equals(textValue(values, "rateCardType"))
+        ? vendorOrganisationRateCardRepository.findById(cardId)
+            .map(card -> LocalBilling.from(card.getVendorOrganisation(), card.getDutyType())).orElse(null)
+        : vendorPartnerRateCardRepository.findById(cardId)
+            .map(card -> LocalBilling.from(card.getVendorPartner(), card.getDutyType())).orElse(null);
+  }
+
   private String serializeRateSnapshot(PricingContext context) {
     Map<String, Object> values = new LinkedHashMap<>();
+    values.put("localBilling", context.localBilling());
     values.put("rateCardId", context.rateCardId());
     values.put("rateCardType", context.rateCardType());
     values.put("baseFare", context.baseFare());
@@ -322,7 +340,7 @@ public class TripBillingService {
           textValue(values, "rateCardPackageName"),
           textValue(values, "notes"),
           rateCardId == null ? null : UUID.fromString(rateCardId),
-          textValue(values, "rateCardType"));
+          textValue(values, "rateCardType"), readLocalBilling(values, rateCardId));
     } catch (JsonProcessingException | IllegalArgumentException ex) {
       throw new IllegalStateException("Unable to read delegation rate-card snapshot", ex);
     }
@@ -606,11 +624,12 @@ public class TripBillingService {
     purchaseOrder.setTripEndTime(tripSummary.getTripEndTime());
     purchaseOrder.setTripEndKmOdo(tripSummary.getTripEndKmOdo());
     purchaseOrder.setTripEndKmOdoImage(tripSummary.getTripEndKmOdoImage());
-    purchaseOrder.setTripDuration(tripSummary.getTripDuration());
-    purchaseOrder.setTripDistance(tripSummary.getTripDistance());
-    purchaseOrder.setTripExtraKmOdo(tripSummary.getTripExtraKmOdo());
-    purchaseOrder.setTripExtraKm(tripSummary.getTripExtraKm());
-    purchaseOrder.setTripExtraHr(tripSummary.getTripExtraHr());
+    LocalBilling.Usage usage = chargeSnapshot.usage();
+    purchaseOrder.setTripDuration(usage == null ? tripSummary.getTripDuration() : Long.valueOf(usage.millis()));
+    purchaseOrder.setTripDistance(usage == null ? tripSummary.getTripDistance() : Long.valueOf(usage.km()));
+    purchaseOrder.setTripExtraKmOdo(usage == null ? tripSummary.getTripExtraKmOdo() : Long.valueOf(usage.extraKm()));
+    purchaseOrder.setTripExtraKm(usage == null ? tripSummary.getTripExtraKm() : Long.valueOf(usage.extraKm()));
+    purchaseOrder.setTripExtraHr(usage == null ? tripSummary.getTripExtraHr() : Long.valueOf(usage.extraHours().setScale(0, RoundingMode.CEILING).longValue()));
     purchaseOrder.setTripStartGPSKM(tripSummary.getTripStartGPSKM());
     purchaseOrder.setTripEndGPSKM(tripSummary.getTripEndGPSKM());
     purchaseOrder.setTripGPSDuration(tripSummary.getTripGPSDuration());
@@ -895,8 +914,8 @@ public class TripBillingService {
         buildRateCardPackageName(rateCard.getCity(), trip.getVehicleType(), trip.getDutyType()),
         "Vendor to organisation billing",
         rateCard.getId(),
-        "VENDOR_ORGANISATION"
-    );
+        "VENDOR_ORGANISATION",
+        LocalBilling.from(vendorOrganisation, rateCard.getDutyType()));
   }
 
   private PricingContext resolveAssociateCustomerPricingContext(Trip trip, Tenant supplierVendor) {
@@ -935,7 +954,8 @@ public class TripBillingService {
         buildRateCardPackageName(rateCard.getCity(), trip.getVehicleType(), trip.getDutyType()),
         "Vendor to associate customer billing",
         rateCard.getId(),
-        "VENDOR_PARTNER");
+        "VENDOR_PARTNER",
+        LocalBilling.from(relationship, rateCard.getDutyType()));
   }
 
   private PricingContext resolvePartnerPricingContext(Trip trip) {
@@ -980,8 +1000,8 @@ public class TripBillingService {
         buildRateCardPackageName(rateCard.getCity(), trip.getVehicleType(), trip.getDutyType()),
         "Partner vendor to primary vendor billing",
         rateCard.getId(),
-        "VENDOR_PARTNER"
-    );
+        "VENDOR_PARTNER",
+        LocalBilling.from(vendorPartner, rateCard.getDutyType()));
   }
 
   private List<UUID> defaultPackageRateIds(VendorPartner partner, VendorOrganisation organisation, Trip trip) {
@@ -1054,11 +1074,16 @@ public class TripBillingService {
         : BigDecimal.ONE.setScale(2, RoundingMode.HALF_UP);
     BigDecimal baseFareTotal = scaleCurrency(baseFareAmount.multiply(baseFareQty));
 
-    BigDecimal extraKmQty = scaleNumber(tripSummary.getTripExtraKm());
+    Trip trip = tripSummary.getTripId();
+    LocalBilling rules = pricingContext.localBilling();
+    LocalBilling.Usage usage = rules != null && rules.structure() != null && !rules.structure().isBlank()
+        && trip.getDutyType().getTypeOfDuty() == DutyType.typeDuty.LOCAL
+        ? rules.calculate(tripSummary, trip.getDispatchCenter(), dispatchRadiusKm) : null;
+    BigDecimal extraKmQty = usage == null ? scaleNumber(tripSummary.getTripExtraKm()) : scaleNumber(usage.extraKm());
     BigDecimal extraKmAmount = scaleCurrency(pricingContext.extraKmCharge());
     BigDecimal extraKmTotal = scaleCurrency(extraKmAmount.multiply(extraKmQty));
 
-    BigDecimal extraHrQty = scaleNumber(tripSummary.getTripExtraHr());
+    BigDecimal extraHrQty = usage == null ? scaleNumber(tripSummary.getTripExtraHr()) : usage.extraHours();
     BigDecimal extraHrAmount = scaleCurrency(pricingContext.extraHrCharge());
     BigDecimal extraHrTotal = scaleCurrency(extraHrAmount.multiply(extraHrQty));
 
@@ -1084,6 +1109,7 @@ public class TripBillingService {
         tollTotal, parkingTotal, otherTotal);
 
     return new ChargeSnapshot(
+        usage,
         baseFareAmount,
         baseFareQty,
         baseFareTotal,
@@ -1270,7 +1296,8 @@ public class TripBillingService {
       String rateCardPackageName,
       String notes,
       UUID rateCardId,
-      String rateCardType
+      String rateCardType,
+      LocalBilling localBilling
   ) {
   }
 
@@ -1282,6 +1309,7 @@ public class TripBillingService {
   }
 
   private record ChargeSnapshot(
+      LocalBilling.Usage usage,
       BigDecimal baseFareAmount,
       BigDecimal baseFareQty,
       BigDecimal baseFareTotal,
