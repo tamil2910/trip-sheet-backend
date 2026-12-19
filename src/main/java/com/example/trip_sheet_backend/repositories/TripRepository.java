@@ -141,7 +141,7 @@ public interface TripRepository extends BaseRepository<Trip, UUID> {
   @Query("""
       select count(trip)
       from Trip trip
-      where trip.tenant.id = :tenantId
+      where (trip.tenant.id = :tenantId or trip.organisation.id = :tenantId)
         and trip.startDate between :startDate and :endDate
         and trip.isDeleted = false
         and (:organisationId is null or trip.organisation.id = :organisationId)
@@ -161,7 +161,7 @@ public interface TripRepository extends BaseRepository<Trip, UUID> {
   @Query("""
       select count(trip)
       from Trip trip
-      where trip.tenant.id = :tenantId
+      where (trip.tenant.id = :tenantId or trip.organisation.id = :tenantId)
         and trip.startDate between :startDate and :endDate
         and trip.isDeleted = false
         and trip.tripStatus = :status

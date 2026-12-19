@@ -48,6 +48,12 @@ public class GlobalExceptionHandler {
         .body(new ApiResponse<>(false, errorMessage, null));
   }
 
+  @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
+  public ResponseEntity<ApiResponse<String>> handleAccessDenied() {
+    return ResponseEntity.status(HttpStatus.FORBIDDEN)
+        .body(new ApiResponse<>(false, "Access denied", null));
+  }
+
   @ExceptionHandler(Exception.class)
   public ResponseEntity<ApiResponse<String>> handleAllUncaughtException(Exception ex) {
     System.out.println("===== FULL ERROR TRACE =====");

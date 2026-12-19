@@ -70,7 +70,7 @@ public class DriverAttendanceController {
     }
 
     @PostMapping("/drivers/{driverId}")
-    @PreAuthorize("hasAuthority('CAN_UPDATE_ATTENDANCE')")
+    @PreAuthorize("hasRole('FLEET_MANAGER') or hasAnyAuthority('CAN_CREATE_DRIVER_ATTENDANCE', 'CAN_UPDATE_ATTENDANCE')")
     public ResponseEntity<ApiResponse<DriverAttendanceRecordDto>> create(
             @PathVariable UUID driverId, @Valid @RequestBody DriverAttendanceRecordDto body,
             HttpServletRequest request) {
