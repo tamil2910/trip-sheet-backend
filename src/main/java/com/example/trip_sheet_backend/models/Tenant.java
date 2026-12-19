@@ -46,6 +46,22 @@ public class Tenant extends BaseModel {
 
     private String address;
 
+    @JsonIgnore
+    @Column(name = "seal_url", length = 512)
+    private String sealUrl;
+
+    @JsonIgnore
+    @Column(name = "signature_url", length = 512)
+    private String signatureUrl;
+
+    @JsonIgnore
+    @Column(name = "signatory_name")
+    private String signatoryName;
+
+    @JsonIgnore
+    @Column(name = "signatory_title")
+    private String signatoryTitle;
+
     public enum TenantType {
         VENDOR, ORGANISATION
     }

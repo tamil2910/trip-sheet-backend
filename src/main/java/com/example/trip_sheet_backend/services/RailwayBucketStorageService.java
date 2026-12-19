@@ -41,6 +41,22 @@ public class RailwayBucketStorageService {
 
   /** Accepts either raw Base64 or a data URI and returns the stable key to persist in the model. */
   public String storeBase64(String category, String base64) {
+    return storeBase64(category, base64, false);
+  }
+
+  public String storeSealSignatureImage(String category, String base64) {
+    if (!StringUtils.hasText(base64)) return null;
+    return "s3://" + bucket + "/" + storeBase64(category, base64, true);
+  }
+
+  public String sealSignatureDownloadUrl(String url) {
+    if (url == null) return null;
+    String prefix = "s3://" + bucket + "/";
+    if (!url.startsWith(prefix)) throw new IllegalStateException("Unexpected seal or signature bucket");
+    return createDownloadUrl(url.substring(prefix.length()));
+  }
+
+  private String storeBase64(String category, String base64, boolean sealSignature) {
     if (!StringUtils.hasText(base64)) return null;
     ensureConfigured();
 
@@ -67,6 +83,10 @@ public class RailwayBucketStorageService {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "File must be between 1 byte and 10 MB");
     }
     String detectedType = detectType(bytes);
+    if (sealSignature && !("image/png".equals(detectedType) || "image/jpeg".equals(detectedType)
+        || "image/webp".equals(detectedType))) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Use PNG, JPEG or WebP for tenant seal and signature");
+    }
     if (contentType.equals("application/octet-stream")) contentType = detectedType;
     else if (!contentType.equals(detectedType)) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "File content does not match its declared type");
