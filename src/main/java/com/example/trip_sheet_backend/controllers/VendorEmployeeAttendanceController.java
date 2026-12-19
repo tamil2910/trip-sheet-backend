@@ -67,7 +67,7 @@ public class VendorEmployeeAttendanceController {
             @RequestBody DutyLoginRequest body,
             HttpServletRequest request) {
         UserAccount user = (UserAccount) request.getAttribute("user");
-        AttendanceResponseDto result = attendanceService.clockIn(user, body.getIsDutyLogin());
+        AttendanceResponseDto result = attendanceService.clockIn(user, body.isDutyLogin(), body.lat(), body.lng());
         return ResponseEntity.ok(new ApiResponse<>(true, "Duty login recorded", result));
     }
 
@@ -80,12 +80,7 @@ public class VendorEmployeeAttendanceController {
         return ResponseEntity.ok(new ApiResponse<>(true, "Duty login status retrieved", status));
     }
 
-    public static class DutyLoginRequest {
-        private Boolean isDutyLogin;
-
-        public Boolean getIsDutyLogin() { return isDutyLogin; }
-        public void setIsDutyLogin(Boolean isDutyLogin) { this.isDutyLogin = isDutyLogin; }
-    }
+    public record DutyLoginRequest(Boolean isDutyLogin, Double lat, Double lng) {}
 
     public static class DutyLoginStatus {
         private final boolean isDutyLogin;

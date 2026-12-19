@@ -10,6 +10,8 @@ import java.util.ArrayList;
 import java.util.Map;
 import java.util.HashMap;
 
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,7 +43,12 @@ public class VendorEmployeeAttendanceServiceImp implements VendorEmployeeAttenda
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public AttendanceResponseDto clockIn(UserAccount user, Boolean isDutyLogin) {
+    public AttendanceResponseDto clockIn(UserAccount user, Boolean isDutyLogin, Double lat, Double lng) {
+        if ((lat == null) != (lng == null) || (lat != null &&
+                (!Double.isFinite(lat) || Math.abs(lat) > 90 || !Double.isFinite(lng) || Math.abs(lng) > 180))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Provide both lat (-90 to 90) and lng (-180 to 180), or omit both");
+        }
         if (!Boolean.TRUE.equals(isDutyLogin)) {
             throw new RuntimeException("isDutyLogin must be true to record duty login");
         }
@@ -59,6 +66,8 @@ public class VendorEmployeeAttendanceServiceImp implements VendorEmployeeAttenda
         attendance.setAttendanceDate(today);
         attendance.setStatus(VendorEmployeeAttendance.AttendanceStatus.PRESENT);
         attendance.setClockInAt(now);
+        attendance.setDutyLoginLat(lat);
+        attendance.setDutyLoginLng(lng);
         attendance.setCreatedBy(user.getId().toString());
         attendance.setUpdatedBy(user.getId().toString());
         return new AttendanceResponseDto(attendanceRepository.save(attendance));
@@ -185,6 +194,8 @@ public class VendorEmployeeAttendanceServiceImp implements VendorEmployeeAttenda
                 .orElseThrow(() -> new RuntimeException("Attendance not found for this employee and date"));
         attendance.setStatus(null);
         attendance.setClockInAt(null);
+        attendance.setDutyLoginLat(null);
+        attendance.setDutyLoginLng(null);
         attendance.setClockOutAt(null);
         attendance.setWorkedDurationMinutes(null);
         attendance.setUpdatedBy(updatedBy == null ? null : updatedBy.toString());

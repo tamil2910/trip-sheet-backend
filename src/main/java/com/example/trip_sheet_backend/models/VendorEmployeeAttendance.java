@@ -56,6 +56,12 @@ public class VendorEmployeeAttendance extends BaseModel {
     @Column(name = "clock_in_at")
     private Long clockInAt;
 
+    @Column(name = "duty_login_lat")
+    private Double dutyLoginLat;
+
+    @Column(name = "duty_login_lng")
+    private Double dutyLoginLng;
+
     /** Unix epoch milliseconds. */
     @Column(name = "clock_out_at")
     private Long clockOutAt;

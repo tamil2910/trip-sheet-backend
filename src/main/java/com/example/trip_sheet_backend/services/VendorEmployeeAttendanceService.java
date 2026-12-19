@@ -13,7 +13,7 @@ import com.example.trip_sheet_backend.models.Tenant;
 import com.example.trip_sheet_backend.models.UserAccount;
 
 public interface VendorEmployeeAttendanceService {
-    AttendanceResponseDto clockIn(UserAccount user, Boolean isDutyLogin);
+    AttendanceResponseDto clockIn(UserAccount user, Boolean isDutyLogin, Double lat, Double lng);
     AttendanceResponseDto getDutyLoginStatus(UserAccount user);
     AttendanceResponseDto clockOut(UserAccount user);
     AttendanceResponseDto update(UUID attendanceId, Tenant tenant, UUID updatedBy, AttendanceTimeUpdateRequestDto request);

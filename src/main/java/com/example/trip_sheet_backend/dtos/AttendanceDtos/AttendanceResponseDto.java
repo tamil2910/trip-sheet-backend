@@ -14,6 +14,8 @@ public class AttendanceResponseDto {
     private UUID vendorEmployeeId;
     private LocalDate attendanceDate;
     private Long clockInAt;
+    private Double lat;
+    private Double lng;
     private Long clockOutAt;
     private Long workedDurationMinutes;
 
@@ -22,6 +24,8 @@ public class AttendanceResponseDto {
         this.vendorEmployeeId = attendance.getVendorEmployee().getId();
         this.attendanceDate = attendance.getAttendanceDate();
         this.clockInAt = attendance.getClockInAt();
+        this.lat = attendance.getDutyLoginLat();
+        this.lng = attendance.getDutyLoginLng();
         this.clockOutAt = attendance.getClockOutAt();
         this.workedDurationMinutes = attendance.getWorkedDurationMinutes();
     }
