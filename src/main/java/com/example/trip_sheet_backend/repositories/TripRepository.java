@@ -13,6 +13,12 @@ import com.example.trip_sheet_backend.models.Vehicle;
 
 public interface TripRepository extends BaseRepository<Trip, UUID> {
   @Query("""
+      select t from Trip t where t.isDeleted = false and t.tripStatus in :statuses
+      and coalesce(t.startDate, t.pickupTime) between :earliest and :latest
+      """)
+  List<Trip> findReminderCandidates(long earliest, long latest, List<Trip.TripStatus> statuses);
+
+  @Query("""
       select count(t) > 0 from Trip t where t.vendor.id = :tenantId and t.isDeleted = false
       and (t.driver.id = :driverId or t.vehicle.id = :vehicleId)
       and t.tripStatus not in :finished

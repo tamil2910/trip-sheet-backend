@@ -58,6 +58,9 @@ import com.example.trip_sheet_backend.services.TripService.TripDelegationFinanci
 
 @Service
 public class PurchaseOrderServiceImp implements PurchaseOrderService {
+  @org.springframework.beans.factory.annotation.Autowired
+  private com.example.trip_sheet_backend.services.TripService.TripMailService tripMail;
+
 
   private final PurchaseOrderRepository purchaseOrderRepository;
   private final InvoiceRepository invoiceRepository;
@@ -254,6 +257,10 @@ public class PurchaseOrderServiceImp implements PurchaseOrderService {
     }
 
     Invoice savedInvoice = invoiceRepository.save(invoice);
+    // Owner settlement amounts are internal to the executing vendor.
+    if (purchaseOrder.getTripSummary() != null && purchaseOrder.getOwnerCumDriver() == null) {
+      tripMail.invoice(savedInvoice);
+    }
     purchaseOrder.setStatus(PurchaseOrder.PurchaseOrderStatus.INVOICED);
     if (approvingUserId != null) {
       purchaseOrder.setUpdatedBy(approvingUserId.toString());

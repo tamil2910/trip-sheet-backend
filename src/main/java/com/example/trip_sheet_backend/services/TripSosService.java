@@ -29,6 +29,9 @@ import com.example.trip_sheet_backend.services.TripService.TripRealtimePublisher
 
 @Service
 public class TripSosService {
+  @org.springframework.beans.factory.annotation.Autowired
+  private com.example.trip_sheet_backend.services.TripService.TripMailService tripMail;
+
     private static final Logger log = LoggerFactory.getLogger(TripSosService.class);
     private static final long DEFAULT_TOKEN_VALIDITY_MS = 180L * 24 * 60 * 60 * 1000;
     private static final long TOKEN_GRACE_PERIOD_MS = 24L * 60 * 60 * 1000;
@@ -162,6 +165,7 @@ public class TripSosService {
         List<AccessLinkEmail> emails = new ArrayList<>();
         long now = Instant.now().toEpochMilli();
         for (Trip scheduledTrip : trips) {
+            tripMail.notifyTrip(scheduledTrip, com.example.trip_sheet_backend.services.TripService.TripMailService.Notice.SOS);
             if (scheduledTrip.getPassengers() == null) {
                 continue;
             }

@@ -232,6 +232,10 @@ public class EmailService {
     }
 
     private void sendPlainTextEmail(String toEmail, String subject, String body) {
+        sendTripMail(toEmail, subject, body, null);
+    }
+
+    public void sendTripMail(String toEmail, String subject, String body, String calendar) {
         if (toEmail == null || toEmail.isBlank()) throw new RuntimeException("Recipient email is required");
         if (fromEmail == null || fromEmail.isBlank()) throw new RuntimeException("SendGrid sender email is not configured");
         if (sendGridApiKey == null || sendGridApiKey.isBlank()) throw new RuntimeException("SendGrid API key is not configured");
@@ -240,6 +244,11 @@ public class EmailService {
         payload.put("personalizations", List.of(Map.of("to", List.of(Map.of("email", toEmail)))));
         payload.put("subject", subject);
         payload.put("content", List.of(Map.of("type", "text/plain", "value", body)));
+        if (calendar != null) {
+            String encoded = java.util.Base64.getEncoder().encodeToString(calendar.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            payload.put("attachments", List.of(Map.of("content", encoded, "filename", "trip.ics",
+                    "type", "text/calendar", "disposition", "attachment")));
+        }
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         headers.set("Authorization", "Bearer " + sendGridApiKey);

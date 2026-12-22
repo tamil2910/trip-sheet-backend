@@ -111,6 +111,9 @@ import org.slf4j.LoggerFactory;
 
 @Service
 public class TripServiceImp extends BaseServiceImp<Trip, UUID> implements TripService {
+  @Autowired
+  private TripMailService tripMail;
+
   private static final Logger log = LoggerFactory.getLogger(TripServiceImp.class);
 
   private final TripRepository repository;
@@ -441,6 +444,9 @@ public Trip createTrip(TripCreateRequestDTO createTripDto, Tenant tenant, UUID c
     tripRealtimePublisher.publishCreated(savedTrip);
   }
   tripSosService.sendAccessLinksForTrip(savedTrip.getId());
+  if (savedTrip.getDriver() != null || savedTrip.getVehicle() != null) {
+    tripMail.notifyTrip(savedTrip, TripMailService.Notice.ASSIGNED);
+  }
   return savedTrip;
 }
 
@@ -610,6 +616,10 @@ public Trip updateTrip(UUID tenantId, Tenant tokenTenant, UUID tripId, TripUpdat
   Trip savedTrip = repository.save(trip);
   tripAttentionService.clearResolvedReasons(savedTrip);
   tripRealtimePublisher.publishUpdated(savedTrip);
+  boolean assignmentOnly = updateDto.getPickupTime() == null && updateDto.getStartDate() == null
+      && (updateDto.getDriverId() != null || updateDto.getVehicleId() != null);
+  tripMail.notifyTrip(savedTrip, assignmentOnly
+      ? TripMailService.Notice.ASSIGNED : TripMailService.Notice.UPDATED);
   return savedTrip;
 }
 
@@ -878,6 +888,7 @@ public Trip allotTripToSupplier(Tenant tokenTenant, UUID tokenTenantId, UUID tri
   Trip savedTrip = repository.save(trip);
   tripAttentionService.clearResolvedReasons(savedTrip);
   tripRealtimePublisher.publishUpdated(savedTrip);
+  tripMail.notifyTrip(savedTrip, TripMailService.Notice.ASSIGNED);
   return savedTrip;
 }
 
@@ -943,6 +954,7 @@ public Trip deleteTrip(UUID tenantId, UUID tripId, UUID deletedBy) {
   softDeleteTrip(trip, deletedBy);
   Trip deletedTrip = repository.save(trip);
   tripRealtimePublisher.publishDeleted(deletedTrip);
+  tripMail.notifyTrip(deletedTrip, TripMailService.Notice.CANCELLED);
   return deletedTrip;
 }
 
@@ -1463,6 +1475,7 @@ private Trip updateParentSeriesTrip(
   newRoot.setDeletedBy(null);
   Trip savedRoot = repository.save(newRoot);
   tripRealtimePublisher.publishUpdated(savedRoot);
+  tripMail.notifyTrip(savedRoot, TripMailService.Notice.UPDATED);
 
   for (Trip scheduledTrip : scheduledTrips.values()) {
     if (scheduledTrip == savedRoot) {
@@ -1474,12 +1487,14 @@ private Trip updateParentSeriesTrip(
     scheduledTrip.setDeletedBy(null);
     Trip savedScheduledTrip = repository.save(scheduledTrip);
     tripRealtimePublisher.publishUpdated(savedScheduledTrip);
+    tripMail.notifyTrip(savedScheduledTrip, TripMailService.Notice.UPDATED);
   }
 
   for (Trip obsoleteTrip : existingByDate.values()) {
     softDeleteTrip(obsoleteTrip, updatedBy);
     Trip deletedTrip = repository.save(obsoleteTrip);
     tripRealtimePublisher.publishDeleted(deletedTrip);
+    tripMail.notifyTrip(deletedTrip, TripMailService.Notice.CANCELLED);
   }
 
   return savedRoot;
@@ -2159,11 +2174,18 @@ public Trip dispatchTrip(UUID tokenTenantId, Tenant tokenTenant, UserAccount use
   summary.setGarageStartTime(resolveLifecycleTime(trip, dispatchData.getGarageStartTime(), "garageStartTime"));
   tripSummaryRepository.save(summary);
 
+  // Older trips may lack one of the codes normally generated at booking.
+  if (trip.getStartOtp() == null || trip.getEndOtp() == null) {
+    var random = new java.security.SecureRandom();
+    if (trip.getStartOtp() == null) trip.setStartOtp(random.nextLong(1000, 10000));
+    if (trip.getEndOtp() == null) trip.setEndOtp(random.nextLong(1000, 10000));
+  }
   trip.setTripStatus(Trip.TripStatus.DISPATCHED);
   syncCurrentDelegationStatus(trip);
   Trip savedTrip = repository.save(trip);
   tripAttentionService.clearResolvedReasons(savedTrip);
   tripRealtimePublisher.publishUpdated(savedTrip);
+  tripMail.sendDispatchOtps(savedTrip);
   return savedTrip;
 }
 
@@ -2227,6 +2249,7 @@ public Trip startTrip(UUID tokenTenantId, Tenant tokenTenant, UserAccount user, 
   Trip savedTrip = repository.save(trip);
   tripAttentionService.clearResolvedReasons(savedTrip);
   tripRealtimePublisher.publishUpdated(savedTrip);
+  tripMail.notifyTrip(savedTrip, TripMailService.Notice.STARTED);
   return savedTrip;
 }
 
@@ -2264,6 +2287,8 @@ public Trip dropTrip(UUID tokenTenantId, Tenant tokenTenant, UserAccount user, U
   tripAttentionService.clearResolvedReasons(completedTrip);
   
   processAfterTripCompletion(completedTrip);
+  tripMail.notifyTrip(completedTrip, TripMailService.Notice.COMPLETED);
+  tripMail.notifyTrip(completedTrip, TripMailService.Notice.FEEDBACK);
   return completedTrip;
 }
 
@@ -2769,6 +2794,7 @@ public Trip allotDriverVehicle(Tenant tokenTenant, UUID tokenTenantId, UserAccou
      Trip savedTrip = repository.save(trip);
      tripAttentionService.clearResolvedReasons(savedTrip);
      tripRealtimePublisher.publishUpdated(savedTrip);
+     tripMail.notifyTrip(savedTrip, TripMailService.Notice.ASSIGNED);
      return savedTrip;
 
 }
@@ -2789,9 +2815,11 @@ public Trip reallotDriverVehicle(Tenant tokenTenant, UUID tokenTenantId, UserAcc
     Trip savedTrip = repository.save(trip);
     tripAttentionService.clearResolvedReasons(savedTrip);
     tripRealtimePublisher.publishUpdated(savedTrip);
+    tripMail.notifyTrip(savedTrip, TripMailService.Notice.ASSIGNED);
     return savedTrip;
 }
 
+@Transactional(rollbackFor = Exception.class)
 public Trip clearTripAllotment(UUID tokenTenantId, UUID tripId, UUID updatedBy) {
     Trip trip = findTripForTenant(tokenTenantId, tripId);
     ensureTripStatus(trip, Trip.TripStatus.ALLOTTED, Trip.TripStatus.REALLOCATED,
@@ -2807,9 +2835,11 @@ public Trip clearTripAllotment(UUID tokenTenantId, UUID tripId, UUID updatedBy) 
     Trip savedTrip = repository.save(trip);
     tripAttentionService.clearResolvedReasons(savedTrip);
     tripRealtimePublisher.publishUpdated(savedTrip);
+    tripMail.notifyTrip(savedTrip, TripMailService.Notice.ASSIGNED);
     return savedTrip;
 }
 
+@Transactional(rollbackFor = Exception.class)
 public Trip cancelTrip(UUID tokenTenantId, UUID tripId, UUID updatedBy) {
     Trip trip = findTripForTenant(tokenTenantId, tripId);
     ensureTripStatus(trip, Trip.TripStatus.CREATED, Trip.TripStatus.REQUESTING,
@@ -2823,6 +2853,7 @@ public Trip cancelTrip(UUID tokenTenantId, UUID tripId, UUID updatedBy) {
     Trip savedTrip = repository.save(trip);
     tripAttentionService.clearResolvedReasons(savedTrip);
     tripRealtimePublisher.publishUpdated(savedTrip);
+    tripMail.notifyTrip(savedTrip, TripMailService.Notice.CANCELLED);
     return savedTrip;
 }
 
@@ -2834,14 +2865,17 @@ private DispatchCenter resolveOptionalDispatchCenter(String dispatchCenterId) {
       .orElseThrow(() -> new RuntimeException("Invalid dispatch center"));  
 }
 
+@Transactional(rollbackFor = Exception.class)
 public Trip confirmTrip(Tenant tokenTenant, UUID tripId, UUID updatedBy){
   Trip trip = findTripForTenant(tokenTenant.getId(), tripId);
+  if (trip.getTripStatus() == Trip.TripStatus.CONFIRMED) return trip;
   
   trip.setUpdatedBy(updatedBy.toString());
   trip.setTripStatus(Trip.TripStatus.CONFIRMED);
   syncCurrentDelegationStatus(trip);
   Trip savedTrip = repository.save(trip);
   tripRealtimePublisher.publishUpdated(savedTrip);
+  tripMail.notifyTrip(savedTrip, TripMailService.Notice.CONFIRMED);
   return savedTrip;
 }
 

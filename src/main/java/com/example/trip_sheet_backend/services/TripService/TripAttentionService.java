@@ -205,7 +205,7 @@ public class TripAttentionService {
         return reasons;
     }
 
-    private Long pickupEpochSeconds(Trip trip) {
+    static Long pickupEpochSeconds(Trip trip) {
         if (trip.getStartDate() == null) {
             return trip.getPickupTime();
         }
