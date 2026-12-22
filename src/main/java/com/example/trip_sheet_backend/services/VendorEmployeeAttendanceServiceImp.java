@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import com.example.trip_sheet_backend.dtos.AttendanceDtos.DutyLoginRequest;
+import com.example.trip_sheet_backend.dtos.AttendanceDtos.DutyLocation;
 import java.util.UUID;
 import java.util.List;
 import java.util.ArrayList;
@@ -81,7 +82,8 @@ public class VendorEmployeeAttendanceServiceImp implements VendorEmployeeAttenda
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public AttendanceResponseDto clockOut(UserAccount user) {
+    public AttendanceResponseDto clockOut(UserAccount user, DutyLocation location) {
+        location.validateLocation();
         VendorEmployee employee = requireCurrentVendorEmployee(user);
         LocalDate today = LocalDate.now(ATTENDANCE_ZONE);
         VendorEmployeeAttendance attendance = attendanceRepository
@@ -96,6 +98,9 @@ public class VendorEmployeeAttendanceServiceImp implements VendorEmployeeAttenda
 
         long now = Instant.now().toEpochMilli();
         attendance.setClockOutAt(now);
+        attendance.setDutyLogoutLat(location.lat());
+        attendance.setDutyLogoutLng(location.lng());
+        attendance.setDutyLogoutAddress(location.address());
         attendance.setWorkedDurationMinutes(Duration.ofMillis(now - attendance.getClockInAt()).toMinutes());
         attendance.setUpdatedBy(user.getId().toString());
         return new AttendanceResponseDto(attendanceRepository.save(attendance));
@@ -194,6 +199,7 @@ public class VendorEmployeeAttendanceServiceImp implements VendorEmployeeAttenda
         attendance.setDutyLoginLng(null);
         attendance.setDutyLoginAddress(null);
         attendance.setClockOutAt(null);
+        attendance.clearLogoutLocation();
         attendance.setWorkedDurationMinutes(null);
         attendance.setUpdatedBy(updatedBy == null ? null : updatedBy.toString());
         attendanceRepository.save(attendance);
@@ -246,6 +252,9 @@ public class VendorEmployeeAttendanceServiceImp implements VendorEmployeeAttenda
             record.setAddress(attendance.getDutyLoginAddress());
             record.setLat(attendance.getDutyLoginLat());
             record.setLng(attendance.getDutyLoginLng());
+            record.setLogoutLat(attendance.getDutyLogoutLat());
+            record.setLogoutLng(attendance.getDutyLogoutLng());
+            record.setLogoutAddress(attendance.getDutyLogoutAddress());
             recordsByEmployee.computeIfAbsent(attendance.getVendorEmployee().getId(), ignored -> new ArrayList<>())
                     .add(record);
         }
@@ -303,6 +312,7 @@ public class VendorEmployeeAttendanceServiceImp implements VendorEmployeeAttenda
         Long checkOut = toEpochMillis(request.getDate(), request.getCheckOut());
         attendance.setClockInAt(checkIn);
         attendance.setClockOutAt(checkOut);
+        if (checkOut == null) attendance.clearLogoutLocation();
         Long minutes = request.getWorkedMinutes();
         if (minutes == null && checkIn != null && checkOut != null) {
             minutes = Duration.ofMillis(checkOut - checkIn).toMinutes();

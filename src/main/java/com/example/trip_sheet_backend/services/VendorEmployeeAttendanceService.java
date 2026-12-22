@@ -1,6 +1,7 @@
 package com.example.trip_sheet_backend.services;
 
 import com.example.trip_sheet_backend.dtos.AttendanceDtos.DutyLoginRequest;
+import com.example.trip_sheet_backend.dtos.AttendanceDtos.DutyLocation;
 import java.util.UUID;
 import java.time.LocalDate;
 import java.util.List;
@@ -16,7 +17,7 @@ import com.example.trip_sheet_backend.models.UserAccount;
 public interface VendorEmployeeAttendanceService {
     AttendanceResponseDto clockIn(UserAccount user, DutyLoginRequest body);
     AttendanceResponseDto getDutyLoginStatus(UserAccount user);
-    AttendanceResponseDto clockOut(UserAccount user);
+    AttendanceResponseDto clockOut(UserAccount user, DutyLocation location);
     AttendanceResponseDto update(UUID attendanceId, Tenant tenant, UUID updatedBy, AttendanceTimeUpdateRequestDto request);
     VendorEmployeeAttendanceRecordDto createForEmployee(UUID employeeId, Tenant tenant, UUID createdBy,
         VendorEmployeeAttendanceRecordDto request);

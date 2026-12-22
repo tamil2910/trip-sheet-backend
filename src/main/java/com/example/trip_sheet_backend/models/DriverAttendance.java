@@ -65,6 +65,21 @@ public class DriverAttendance extends BaseModel {
     @Column(name = "duty_login_address", columnDefinition = "TEXT")
     private String dutyLoginAddress;
 
+    @Column(name = "duty_logout_lat")
+    private Double dutyLogoutLat;
+
+    @Column(name = "duty_logout_lng")
+    private Double dutyLogoutLng;
+
+    @Column(name = "duty_logout_address", columnDefinition = "TEXT")
+    private String dutyLogoutAddress;
+
+    public void clearLogoutLocation() {
+        dutyLogoutLat = null;
+        dutyLogoutLng = null;
+        dutyLogoutAddress = null;
+    }
+
     /** Unix epoch milliseconds. */
     @Column(name = "clock_out_at")
     private Long clockOutAt;

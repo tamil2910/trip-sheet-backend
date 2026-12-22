@@ -2,6 +2,7 @@ package com.example.trip_sheet_backend.controllers;
 
 import java.util.List;
 import com.example.trip_sheet_backend.dtos.AttendanceDtos.DutyLoginRequest;
+import com.example.trip_sheet_backend.dtos.AttendanceDtos.DutyLocation;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
@@ -45,11 +46,13 @@ public class DriverAttendanceController {
         return ResponseEntity.ok(new ApiResponse<>(true, "Duty login recorded", attendanceService.clockIn(user, body)));
     }
 
-    @PostMapping("/driver-duty-logout")
+    @PostMapping({"/driver/duty-logout", "/driver-duty-logout"})
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<DriverAttendanceResponseDto>> dutyLogout(HttpServletRequest request) {
+    public ResponseEntity<ApiResponse<DriverAttendanceResponseDto>> dutyLogout(
+            @RequestBody(required = false) DutyLocation location, HttpServletRequest request) {
+        if (location == null) location = DutyLocation.EMPTY;
         UserAccount user = (UserAccount) request.getAttribute("user");
-        return ResponseEntity.ok(new ApiResponse<>(true, "Duty logout recorded", attendanceService.clockOut(user)));
+        return ResponseEntity.ok(new ApiResponse<>(true, "Duty logout recorded", attendanceService.clockOut(user, location)));
     }
 
     @GetMapping({"/driver/duty-login", "/driver-duty-login"})

@@ -1,6 +1,7 @@
 package com.example.trip_sheet_backend.controllers;
 
 import com.example.trip_sheet_backend.dtos.AttendanceDtos.DutyLoginRequest;
+import com.example.trip_sheet_backend.dtos.AttendanceDtos.DutyLocation;
 import java.util.UUID;
 import java.time.LocalDate;
 import java.util.List;
@@ -56,9 +57,11 @@ public class VendorEmployeeAttendanceController {
 
     @PostMapping("/duty-logout")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<AttendanceResponseDto>> dutyLogout(HttpServletRequest request) {
+    public ResponseEntity<ApiResponse<AttendanceResponseDto>> dutyLogout(
+            @RequestBody(required = false) DutyLocation location, HttpServletRequest request) {
+        if (location == null) location = DutyLocation.EMPTY;
         UserAccount user = (UserAccount) request.getAttribute("user");
-        AttendanceResponseDto result = attendanceService.clockOut(user);
+        AttendanceResponseDto result = attendanceService.clockOut(user, location);
         return ResponseEntity.ok(new ApiResponse<>(true, "Duty logout recorded", result));
     }
 

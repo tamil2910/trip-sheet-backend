@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import com.example.trip_sheet_backend.dtos.AttendanceDtos.DutyLoginRequest;
+import com.example.trip_sheet_backend.dtos.AttendanceDtos.DutyLocation;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
@@ -61,6 +62,7 @@ public class DriverAttendanceService {
         attendance.setDutyLoginLng(body.lng());
         attendance.setDutyLoginAddress(body.address());
         attendance.setClockOutAt(null);
+        attendance.clearLogoutLocation();
         attendance.setWorkedDurationMinutes(null);
         attendance.setCreatedBy(user.getId().toString());
         attendance.setUpdatedBy(user.getId().toString());
@@ -76,7 +78,8 @@ public class DriverAttendanceService {
     }
 
     @Transactional
-    public DriverAttendanceResponseDto clockOut(UserAccount user) {
+    public DriverAttendanceResponseDto clockOut(UserAccount user, DutyLocation location) {
+        location.validateLocation();
         Driver driver = requireDriver(user);
         LocalDate today = LocalDate.now(ZONE);
         DriverAttendance attendance = attendanceRepository.findByDriver_IdAndAttendanceDate(driver.getId(), today)
@@ -85,6 +88,9 @@ public class DriverAttendanceService {
         if (attendance.getClockOutAt() != null) throw new RuntimeException("Duty has already been logged out for today");
         long now = Instant.now().toEpochMilli();
         attendance.setClockOutAt(now);
+        attendance.setDutyLogoutLat(location.lat());
+        attendance.setDutyLogoutLng(location.lng());
+        attendance.setDutyLogoutAddress(location.address());
         attendance.setWorkedDurationMinutes(Duration.ofMillis(now - attendance.getClockInAt()).toMinutes());
         attendance.setUpdatedBy(user.getId().toString());
         return new DriverAttendanceResponseDto(attendanceRepository.save(attendance));
@@ -153,6 +159,7 @@ public class DriverAttendanceService {
             attendance.setDutyLoginAddress(null);
         }
         attendance.setClockOutAt(out);
+        if (out == null) attendance.clearLogoutLocation();
         attendance.setWorkedDurationMinutes(request.getWorkedMinutes() != null ? request.getWorkedMinutes()
                 : in != null && out != null ? Duration.ofMillis(out - in).toMinutes() : null);
         if (create) attendance.setCreatedBy(actorId == null ? null : actorId.toString());
@@ -179,6 +186,10 @@ public class DriverAttendanceService {
         dto.setDriverId(a.getDriver().getId()); dto.setDate(a.getAttendanceDate()); dto.setStatus(a.getStatus());
         if (a.getClockInAt() != null) dto.setCheckIn(Instant.ofEpochMilli(a.getClockInAt()).atZone(ZONE).toLocalTime());
         if (a.getClockOutAt() != null) dto.setCheckOut(Instant.ofEpochMilli(a.getClockOutAt()).atZone(ZONE).toLocalTime());
-        dto.setWorkedMinutes(a.getWorkedDurationMinutes()); return dto;
+        dto.setWorkedMinutes(a.getWorkedDurationMinutes());
+        dto.setLogoutLat(a.getDutyLogoutLat());
+        dto.setLogoutLng(a.getDutyLogoutLng());
+        dto.setLogoutAddress(a.getDutyLogoutAddress());
+        return dto;
     }
 }

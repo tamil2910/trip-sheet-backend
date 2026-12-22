@@ -16,6 +16,9 @@ public class DriverAttendanceResponseDto {
     private Double lat;
     private Double lng;
     private String address;
+    private Double logoutLat;
+    private Double logoutLng;
+    private String logoutAddress;
     private Long clockOutAt;
     private Long workedDurationMinutes;
 
@@ -27,6 +30,9 @@ public class DriverAttendanceResponseDto {
         lat = attendance.getDutyLoginLat();
         lng = attendance.getDutyLoginLng();
         this.address = attendance.getDutyLoginAddress();
+        this.logoutLat = attendance.getDutyLogoutLat();
+        this.logoutLng = attendance.getDutyLogoutLng();
+        this.logoutAddress = attendance.getDutyLogoutAddress();
         clockOutAt = attendance.getClockOutAt();
         workedDurationMinutes = attendance.getWorkedDurationMinutes();
     }

@@ -8,6 +8,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.server.ResponseStatusException;
 import com.example.trip_sheet_backend.dtos.AttendanceDtos.DutyLoginRequest;
+import com.example.trip_sheet_backend.dtos.AttendanceDtos.DutyLocation;
 import com.example.trip_sheet_backend.controllers.VendorEmployeeAttendanceController.DutyLoginStatus;
 import com.example.trip_sheet_backend.models.*;
 import com.example.trip_sheet_backend.repositories.VendorEmployeeAttendanceRepository;
@@ -39,13 +40,19 @@ class DutyLoginLocationTest {
             var saved = org.mockito.ArgumentCaptor.forClass(VendorEmployeeAttendance.class);
             verify(rows).save(saved.capture());
             when(rows.findByVendorEmployee_IdAndAttendanceDate(eq(employee.getId()), any()))
-                    .thenReturn(Optional.of(saved.getValue()), Optional.empty());
+                    .thenReturn(Optional.of(saved.getValue()), Optional.of(saved.getValue()), Optional.empty());
             var status = new DutyLoginStatus(true, service.getDutyLoginStatus(user));
             var mapper = new ObjectMapper().findAndRegisterModules();
             var attendance = mapper.valueToTree(status).get("attendance");
             assertEquals(mapper.valueToTree(lat), attendance.get("lat"));
             assertEquals(mapper.valueToTree(lng), attendance.get("lng"));
             assertEquals(mapper.valueToTree(post.getAddress()), attendance.get("address"));
+            var location = lat == null ? DutyLocation.EMPTY : new DutyLocation(12.9, 80.1, "Tambaram");
+            var logout = service.clockOut(user, location);
+            assertEquals(post.getAddress(), logout.getAddress());
+            assertEquals(location.lat(), logout.getLogoutLat());
+            assertEquals(location.lng(), logout.getLogoutLng());
+            assertEquals(location.address(), logout.getLogoutAddress());
             clearInvocations(rows);
         }
     }
@@ -75,6 +82,11 @@ class DutyLoginLocationTest {
         assertEquals("Chennai", get.getAddress());
         assertEquals(13.0827, get.getLat());
         assertEquals(80.2707, get.getLng());
+        var logout = driverService.clockOut(user, new DutyLocation(12.9, 80.1, "Tambaram"));
+        assertEquals("Chennai", logout.getAddress());
+        assertEquals(12.9, logout.getLogoutLat());
+        assertEquals(80.1, logout.getLogoutLng());
+        assertEquals("Tambaram", driverService.status(user).getLogoutAddress());
     }
 
     @Test
@@ -90,6 +102,9 @@ class DutyLoginLocationTest {
         first.setDutyLoginAddress("Chennai");
         first.setDutyLoginLat(13.0827);
         first.setDutyLoginLng(80.2707);
+        first.setDutyLogoutAddress("Tambaram");
+        first.setDutyLogoutLat(12.9);
+        first.setDutyLogoutLng(80.1);
         var second = new VendorEmployeeAttendance();
         second.setVendorEmployee(employee);
         second.setAttendanceDate(first.getAttendanceDate().plusDays(1));
@@ -104,6 +119,9 @@ class DutyLoginLocationTest {
         assertEquals("Chennai", days.get(0).get("address").asText());
         assertEquals(13.0827, days.get(0).get("lat").doubleValue());
         assertEquals(80.2707, days.get(0).get("lng").doubleValue());
+        assertEquals("Tambaram", days.get(0).get("logoutAddress").asText());
+        assertEquals(12.9, days.get(0).get("logoutLat").doubleValue());
+        assertEquals(80.1, days.get(0).get("logoutLng").doubleValue());
         for (String field : java.util.List.of("address", "lat", "lng")) {
             assertTrue(days.get(1).get(field).isNull());
         }
@@ -111,6 +129,7 @@ class DutyLoginLocationTest {
 
     @Test
     void rejectsPartialOrInvalidLocation() {
+        assertThrows(ResponseStatusException.class, () -> service.clockOut(null, new DutyLocation(null, 1.0, null)));
         assertThrows(ResponseStatusException.class, () -> service.clockIn(null, new DutyLoginRequest(true, 1.0, null, null)));
         assertThrows(ResponseStatusException.class, () -> service.clockIn(null, new DutyLoginRequest(true, 91.0, 0.0, null)));
         assertThrows(ResponseStatusException.class, () -> service.clockIn(null, new DutyLoginRequest(true, 0.0, -181.0, null)));

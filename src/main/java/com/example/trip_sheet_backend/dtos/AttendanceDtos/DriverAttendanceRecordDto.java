@@ -20,4 +20,7 @@ public class DriverAttendanceRecordDto {
     private LocalTime checkIn;
     private LocalTime checkOut;
     private Long workedMinutes;
+    private Double logoutLat;
+    private Double logoutLng;
+    private String logoutAddress;
 }
