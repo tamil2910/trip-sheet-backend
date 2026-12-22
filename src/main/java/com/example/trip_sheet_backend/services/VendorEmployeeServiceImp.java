@@ -101,6 +101,7 @@ public class VendorEmployeeServiceImp implements VendorEmployeeService {
             account.setPhone(phone);
             account.setLoginType(email != null ? UserAccount.LoginType.EMAIL : UserAccount.LoginType.PHONE);
             account.setRole(userRole);
+            setPasswordIfProvided(account, request.getPassword());
             account.setTenant(tenant);
             account.setTenantType(UserAccount.TenantType.VENDOR);
             account.setIsActive(true);
@@ -194,9 +195,7 @@ public class VendorEmployeeServiceImp implements VendorEmployeeService {
             account.setEmail(email);
             account.setPhone(phone);
             account.setLoginType(email != null ? UserAccount.LoginType.EMAIL : UserAccount.LoginType.PHONE);
-            if (request.getPassword() != null && !request.getPassword().isBlank()) {
-                account.setPassword(passwordEncoder.encode(request.getPassword()));
-            }
+            setPasswordIfProvided(account, request.getPassword());
             account.setUpdatedBy(updatedBy == null ? null : updatedBy.toString());
             employee.setAccount(userAccountRepository.save(account));
         }
@@ -254,6 +253,12 @@ public class VendorEmployeeServiceImp implements VendorEmployeeService {
                 isUser,
                 pageable)
             .map(VendorEmployeeResponseDto::new);
+    }
+
+    private void setPasswordIfProvided(UserAccount account, String password) {
+        if (password != null && !password.isBlank()) {
+            account.setPassword(passwordEncoder.encode(password));
+        }
     }
 
     private String normalize(String value) {

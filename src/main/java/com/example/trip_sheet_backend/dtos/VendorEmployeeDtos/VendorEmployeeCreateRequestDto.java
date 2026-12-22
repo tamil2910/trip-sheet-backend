@@ -16,6 +16,7 @@ public class VendorEmployeeCreateRequestDto {
     private String email;
     private String phone;
     private String employeeNumber;
+    private String password;
 
     @NotNull
     private Boolean isUser;
