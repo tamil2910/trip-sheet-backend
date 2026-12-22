@@ -58,6 +58,8 @@ public class SecurityConfig {
       .authorizeHttpRequests(auth -> auth
         // Let the CORS filter answer browser preflight requests without authentication.
         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+        .requestMatchers(HttpMethod.POST, "/tenants/forgot-password",
+            "/tenants/verify-otp-and-reset-password").permitAll()
         .requestMatchers(HttpMethod.POST, "/trips/*/location").permitAll()
         .requestMatchers(HttpMethod.POST, "/trips/*/sos/guest").permitAll()
         .requestMatchers(HttpMethod.POST, "/trips/*/sos/resolve/guest").permitAll()

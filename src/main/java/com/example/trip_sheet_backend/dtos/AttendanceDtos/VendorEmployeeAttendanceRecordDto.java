@@ -25,4 +25,7 @@ public class VendorEmployeeAttendanceRecordDto {
     private LocalTime checkIn;
     private LocalTime checkOut;
     private Long workedMinutes;
+    private String address;
+    private Double lat;
+    private Double lng;
 }

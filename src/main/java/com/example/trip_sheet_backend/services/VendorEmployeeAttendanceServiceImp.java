@@ -242,8 +242,12 @@ public class VendorEmployeeAttendanceServiceImp implements VendorEmployeeAttenda
             if (status != null && attendance.getStatus() != status) {
                 continue;
             }
+            VendorEmployeeAttendanceRecordDto record = toRecord(attendance);
+            record.setAddress(attendance.getDutyLoginAddress());
+            record.setLat(attendance.getDutyLoginLat());
+            record.setLng(attendance.getDutyLoginLng());
             recordsByEmployee.computeIfAbsent(attendance.getVendorEmployee().getId(), ignored -> new ArrayList<>())
-                    .add(toRecord(attendance));
+                    .add(record);
         }
 
         List<VendorEmployeeAttendanceListDto> result = new ArrayList<>();

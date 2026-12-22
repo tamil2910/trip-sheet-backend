@@ -78,6 +78,38 @@ class DutyLoginLocationTest {
     }
 
     @Test
+    void vendorListReturnsLocationOnTheMatchingDayOnly() {
+        Tenant tenant = new Tenant();
+        tenant.setId(UUID.randomUUID());
+        tenant.setTenantType(Tenant.TenantType.VENDOR);
+        VendorEmployee employee = new VendorEmployee();
+        employee.setId(UUID.randomUUID());
+        var first = new VendorEmployeeAttendance();
+        first.setVendorEmployee(employee);
+        first.setAttendanceDate(java.time.LocalDate.of(2026, 12, 1));
+        first.setDutyLoginAddress("Chennai");
+        first.setDutyLoginLat(13.0827);
+        first.setDutyLoginLng(80.2707);
+        var second = new VendorEmployeeAttendance();
+        second.setVendorEmployee(employee);
+        second.setAttendanceDate(first.getAttendanceDate().plusDays(1));
+        when(employees.findAllByTenant_IdAndIsDeletedFalseOrderByNameAsc(tenant.getId()))
+                .thenReturn(java.util.List.of(employee));
+        when(rows.findAllByTenant_IdAndVendorEmployee_IdInAndAttendanceDateBetweenOrderByAttendanceDateAsc(
+                eq(tenant.getId()), eq(java.util.List.of(employee.getId())), any(), any()))
+                .thenReturn(java.util.List.of(first, second));
+
+        var result = service.listByDateRange(tenant, 1796063400000L, 1798741799999L, null, null, null);
+        var days = new ObjectMapper().findAndRegisterModules().valueToTree(result).get(0).get("attendance");
+        assertEquals("Chennai", days.get(0).get("address").asText());
+        assertEquals(13.0827, days.get(0).get("lat").doubleValue());
+        assertEquals(80.2707, days.get(0).get("lng").doubleValue());
+        for (String field : java.util.List.of("address", "lat", "lng")) {
+            assertTrue(days.get(1).get(field).isNull());
+        }
+    }
+
+    @Test
     void rejectsPartialOrInvalidLocation() {
         assertThrows(ResponseStatusException.class, () -> service.clockIn(null, new DutyLoginRequest(true, 1.0, null, null)));
         assertThrows(ResponseStatusException.class, () -> service.clockIn(null, new DutyLoginRequest(true, 91.0, 0.0, null)));
