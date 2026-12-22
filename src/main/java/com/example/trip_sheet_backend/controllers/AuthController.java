@@ -167,12 +167,16 @@ public class AuthController {
     String identifier = payload.getIdentifier();
     String password = payload.getPassword();
 
-    // Optional<UserAccount> user = Optional.empty();
+    if (identifier == null || identifier.isBlank() || password == null || password.isEmpty()) {
+        return new ApiResponse<>(false, "Invalid credentials", null);
+    }
+    identifier = identifier.strip();
     Optional<UserAccount> foundUser;
 
 
     if (identifier.contains("@")) {
-        foundUser = this.userAccountRepository.findByEmail(identifier);
+        foundUser = userAccountRepository.findLoginEmail(identifier);
+        identifier = foundUser.map(UserAccount::getEmail).orElse(identifier);
     } else if (identifier.matches("\\d+")) {
         String phoneNumber =identifier;
         foundUser = this.userAccountRepository.findByPhone(phoneNumber);
@@ -180,7 +184,8 @@ public class AuthController {
         foundUser = this.userAccountRepository.findByUsername(identifier);
     }
 
-    if (foundUser.isEmpty() || !passwordEncoder.matches(password, foundUser.get().getPassword())) {
+    if (foundUser.isEmpty() || foundUser.get().getPassword() == null
+        || !passwordEncoder.matches(password, foundUser.get().getPassword())) {
         return new ApiResponse<>(false, "Invalid credentials", null);
     }
 

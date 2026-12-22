@@ -16,6 +16,17 @@ public interface UserAccountRepository extends BaseRepository<UserAccount, UUID>
 
   @EntityGraph(attributePaths = {"role", "tenant", "roleGroups", "roleGroups.permissions"})
   Optional<UserAccount> findByEmail(String email);
+
+  @EntityGraph(attributePaths = {"role", "tenant", "roleGroups", "roleGroups.permissions"})
+  List<UserAccount> findTop2ByEmailIgnoreCase(String email);
+
+  default Optional<UserAccount> findLoginEmail(String email) {
+    return findByEmail(email).or(() -> {
+      // Never choose between accounts that differ only in case.
+      List<UserAccount> candidates = findTop2ByEmailIgnoreCase(email);
+      return candidates.size() == 1 ? Optional.of(candidates.getFirst()) : Optional.empty();
+    });
+  }
   List<UserAccount> findAllByEmailOrderByCreatedAtDesc(String email);
   @EntityGraph(attributePaths = {"role", "tenant", "roleGroups", "roleGroups.permissions"})
   Optional<UserAccount> findByPhone(String phone);
