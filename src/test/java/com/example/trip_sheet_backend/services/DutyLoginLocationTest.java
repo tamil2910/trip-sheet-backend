@@ -7,7 +7,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.server.ResponseStatusException;
-import com.example.trip_sheet_backend.controllers.VendorEmployeeAttendanceController.DutyLoginRequest;
+import com.example.trip_sheet_backend.dtos.AttendanceDtos.DutyLoginRequest;
 import com.example.trip_sheet_backend.controllers.VendorEmployeeAttendanceController.DutyLoginStatus;
 import com.example.trip_sheet_backend.models.*;
 import com.example.trip_sheet_backend.repositories.VendorEmployeeAttendanceRepository;
@@ -30,9 +30,10 @@ class DutyLoginLocationTest {
         employee.setId(UUID.randomUUID());
         when(employees.findByAccount_IdAndIsUserTrue(user.getId())).thenReturn(Optional.of(employee));
         when(rows.save(any(VendorEmployeeAttendance.class))).thenAnswer(call -> call.getArgument(0));
-        for (String json : new String[]{"{\"isDutyLogin\":true,\"lat\":0,\"lng\":-80.24}", "{\"isDutyLogin\":true}"}) {
+        for (String json : new String[]{"{\"isDutyLogin\":true,\"lat\":0,\"lng\":-80.24,\"address\":\"Chennai\"}", "{\"isDutyLogin\":true}"}) {
             DutyLoginRequest body = new ObjectMapper().readValue(json, DutyLoginRequest.class);
-            service.clockIn(user, body.isDutyLogin(), body.lat(), body.lng());
+            var post = service.clockIn(user, body);
+            assertEquals(json.contains("address") ? "Chennai" : null, post.getAddress());
             Double lat = json.contains("lat") ? 0.0 : null;
             Double lng = json.contains("lng") ? -80.24 : null;
             var saved = org.mockito.ArgumentCaptor.forClass(VendorEmployeeAttendance.class);
@@ -44,15 +45,43 @@ class DutyLoginLocationTest {
             var attendance = mapper.valueToTree(status).get("attendance");
             assertEquals(mapper.valueToTree(lat), attendance.get("lat"));
             assertEquals(mapper.valueToTree(lng), attendance.get("lng"));
+            assertEquals(mapper.valueToTree(post.getAddress()), attendance.get("address"));
             clearInvocations(rows);
         }
     }
 
     @Test
+    void driverLocationRoundTrips() {
+        var records = mock(com.example.trip_sheet_backend.repositories.DriverAttendanceRepository.class);
+        var drivers = mock(com.example.trip_sheet_backend.repositories.DriverRepository.class);
+        var mappings = mock(com.example.trip_sheet_backend.repositories.DriverTenantMappingRepository.class);
+        var driverService = new DriverAttendanceService(records, drivers, mappings);
+        var user = new UserAccount();
+        user.setId(UUID.randomUUID());
+        var driver = new Driver();
+        driver.setId(UUID.randomUUID());
+        var mapping = mock(DriverTenantMapping.class);
+        when(mapping.getTenant()).thenReturn(new Tenant());
+        when(drivers.findByAccount_Id(user.getId())).thenReturn(Optional.of(driver));
+        when(mappings.findFirstByDriver_IdAndActiveTrueAndIsDeletedFalseOrderByLinkedAtDesc(driver.getId()))
+                .thenReturn(Optional.of(mapping));
+        when(records.save(any(DriverAttendance.class))).thenAnswer(call -> call.getArgument(0));
+        var post = driverService.clockIn(user, new DutyLoginRequest(true, 13.0827, 80.2707, "Chennai"));
+        assertEquals("Chennai", post.getAddress());
+        var saved = org.mockito.ArgumentCaptor.forClass(DriverAttendance.class);
+        verify(records).save(saved.capture());
+        when(records.findByDriver_IdAndAttendanceDate(eq(driver.getId()), any())).thenReturn(Optional.of(saved.getValue()));
+        var get = driverService.status(user);
+        assertEquals("Chennai", get.getAddress());
+        assertEquals(13.0827, get.getLat());
+        assertEquals(80.2707, get.getLng());
+    }
+
+    @Test
     void rejectsPartialOrInvalidLocation() {
-        assertThrows(ResponseStatusException.class, () -> service.clockIn(null, true, 1.0, null));
-        assertThrows(ResponseStatusException.class, () -> service.clockIn(null, true, 91.0, 0.0));
-        assertThrows(ResponseStatusException.class, () -> service.clockIn(null, true, 0.0, -181.0));
+        assertThrows(ResponseStatusException.class, () -> service.clockIn(null, new DutyLoginRequest(true, 1.0, null, null)));
+        assertThrows(ResponseStatusException.class, () -> service.clockIn(null, new DutyLoginRequest(true, 91.0, 0.0, null)));
+        assertThrows(ResponseStatusException.class, () -> service.clockIn(null, new DutyLoginRequest(true, 0.0, -181.0, null)));
         verifyNoInteractions(rows);
     }
 }

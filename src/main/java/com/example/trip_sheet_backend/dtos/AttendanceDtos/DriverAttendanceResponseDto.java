@@ -13,6 +13,9 @@ public class DriverAttendanceResponseDto {
     private UUID driverId;
     private LocalDate attendanceDate;
     private Long clockInAt;
+    private Double lat;
+    private Double lng;
+    private String address;
     private Long clockOutAt;
     private Long workedDurationMinutes;
 
@@ -21,6 +24,9 @@ public class DriverAttendanceResponseDto {
         driverId = attendance.getDriver().getId();
         attendanceDate = attendance.getAttendanceDate();
         clockInAt = attendance.getClockInAt();
+        lat = attendance.getDutyLoginLat();
+        lng = attendance.getDutyLoginLng();
+        this.address = attendance.getDutyLoginAddress();
         clockOutAt = attendance.getClockOutAt();
         workedDurationMinutes = attendance.getWorkedDurationMinutes();
     }

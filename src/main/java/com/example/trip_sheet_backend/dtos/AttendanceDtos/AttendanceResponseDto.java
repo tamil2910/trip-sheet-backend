@@ -16,6 +16,7 @@ public class AttendanceResponseDto {
     private Long clockInAt;
     private Double lat;
     private Double lng;
+    private String address;
     private Long clockOutAt;
     private Long workedDurationMinutes;
 
@@ -26,6 +27,7 @@ public class AttendanceResponseDto {
         this.clockInAt = attendance.getClockInAt();
         this.lat = attendance.getDutyLoginLat();
         this.lng = attendance.getDutyLoginLng();
+        this.address = attendance.getDutyLoginAddress();
         this.clockOutAt = attendance.getClockOutAt();
         this.workedDurationMinutes = attendance.getWorkedDurationMinutes();
     }

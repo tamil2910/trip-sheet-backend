@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import com.example.trip_sheet_backend.dtos.AttendanceDtos.DutyLoginRequest;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
@@ -41,7 +42,8 @@ public class DriverAttendanceService {
     }
 
     @Transactional
-    public DriverAttendanceResponseDto clockIn(UserAccount user) {
+    public DriverAttendanceResponseDto clockIn(UserAccount user, DutyLoginRequest body) {
+        body.validateLocation();
         Driver driver = requireDriver(user);
         Tenant tenant = requireActiveTenant(driver.getId());
         long now = Instant.now().toEpochMilli();
@@ -55,6 +57,9 @@ public class DriverAttendanceService {
         attendance.setAttendanceDate(today);
         attendance.setStatus(AttendanceStatus.PRESENT);
         attendance.setClockInAt(now);
+        attendance.setDutyLoginLat(body.lat());
+        attendance.setDutyLoginLng(body.lng());
+        attendance.setDutyLoginAddress(body.address());
         attendance.setClockOutAt(null);
         attendance.setWorkedDurationMinutes(null);
         attendance.setCreatedBy(user.getId().toString());
@@ -142,6 +147,11 @@ public class DriverAttendanceService {
                 && !request.getWorkedMinutes().equals(Duration.ofMillis(out - in).toMinutes()))
             throw new RuntimeException("workedMinutes must match the duration between checkIn and checkOut");
         attendance.setClockInAt(in);
+        if (in == null) {
+            attendance.setDutyLoginLat(null);
+            attendance.setDutyLoginLng(null);
+            attendance.setDutyLoginAddress(null);
+        }
         attendance.setClockOutAt(out);
         attendance.setWorkedDurationMinutes(request.getWorkedMinutes() != null ? request.getWorkedMinutes()
                 : in != null && out != null ? Duration.ofMillis(out - in).toMinutes() : null);

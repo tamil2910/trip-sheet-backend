@@ -1,5 +1,6 @@
 package com.example.trip_sheet_backend.controllers;
 
+import com.example.trip_sheet_backend.dtos.AttendanceDtos.DutyLoginRequest;
 import java.util.UUID;
 import java.time.LocalDate;
 import java.util.List;
@@ -67,7 +68,7 @@ public class VendorEmployeeAttendanceController {
             @RequestBody DutyLoginRequest body,
             HttpServletRequest request) {
         UserAccount user = (UserAccount) request.getAttribute("user");
-        AttendanceResponseDto result = attendanceService.clockIn(user, body.isDutyLogin(), body.lat(), body.lng());
+        AttendanceResponseDto result = attendanceService.clockIn(user, body);
         return ResponseEntity.ok(new ApiResponse<>(true, "Duty login recorded", result));
     }
 
@@ -79,8 +80,6 @@ public class VendorEmployeeAttendanceController {
         DutyLoginStatus status = new DutyLoginStatus(attendance != null, attendance);
         return ResponseEntity.ok(new ApiResponse<>(true, "Duty login status retrieved", status));
     }
-
-    public record DutyLoginRequest(Boolean isDutyLogin, Double lat, Double lng) {}
 
     public static class DutyLoginStatus {
         private final boolean isDutyLogin;
