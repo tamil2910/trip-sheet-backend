@@ -104,7 +104,7 @@ public class TripMailService {
                 + (trip.getCity() == null ? "" : "\nCity: " + trip.getCity());
         if (notice != Notice.CANCELLED) {
             body += "\nDriver: " + (trip.getDriver() == null ? "Unassigned" : trip.getDriver().getFullName())
-                    + "\nVehicle: " + (trip.getVehicle() == null ? "Unassigned" : trip.getVehicle().getVehicleNumber());
+                    + "\nVehicle: " + (trip.hasAssignedVehicle() ? trip.assignedVehicleNumber() : "Unassigned");
         }
         if (notice == Notice.COMPLETED && trip.getTripSummary() != null) {
             TripSummary summary = trip.getTripSummary();

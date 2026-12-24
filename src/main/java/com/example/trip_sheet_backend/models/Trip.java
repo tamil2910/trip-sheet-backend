@@ -135,6 +135,29 @@ public class Trip extends BaseModel implements TenantScoped {
   private Vehicle vehicle;
 
   @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "supplier_vehicle_id")
+  private SupplierDriverVehicles supplierVehicle;
+
+  public void setVehicle(Vehicle vehicle) {
+    this.vehicle = vehicle;
+    this.supplierVehicle = null;
+  }
+
+  public void assignSupplierVehicle(SupplierDriverVehicles registration) {
+    this.vehicle = null;
+    this.supplierVehicle = registration;
+  }
+
+  public boolean hasAssignedVehicle() {
+    return vehicle != null || supplierVehicle != null;
+  }
+
+  public String assignedVehicleNumber() {
+    return vehicle != null ? vehicle.getVehicleNumber()
+        : supplierVehicle == null ? null : supplierVehicle.getVehicleNumber();
+  }
+
+  @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "dispatch_center_id")
   private DispatchCenter dispatchCenter;
 

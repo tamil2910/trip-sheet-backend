@@ -20,7 +20,6 @@ import com.example.trip_sheet_backend.models.Tenant;
 import com.example.trip_sheet_backend.models.Trip;
 import com.example.trip_sheet_backend.models.TripPassengerCustomFieldValue;
 import com.example.trip_sheet_backend.models.TripStop;
-import com.example.trip_sheet_backend.models.Vehicle;
 import com.example.trip_sheet_backend.models.VehicleType;
 
 public final class TripResponseMapper {
@@ -90,7 +89,7 @@ public final class TripResponseMapper {
         dto.setPreviousVendor(toTenantRelation(trip.getPreviousVendor()));
 
         dto.setDriver(toDriverRelation(trip.getDriver()));
-        dto.setVehicle(toVehicleRelation(trip.getVehicle()));
+        dto.setVehicle(toVehicleRelation(trip));
         dto.setDispatchCenter(toDispatchCenterRelation(trip.getDispatchCenter()));
         dto.setVehicleType(toVehicleTypeRelation(trip.getVehicleType()));
         dto.setDutyType(toDutyTypeRelation(trip.getDutyType()));
@@ -211,16 +210,17 @@ public final class TripResponseMapper {
         return ref;
     }
 
-    private static TripBasicRelationResponseDTO toVehicleRelation(Vehicle vehicle) {
-        if (vehicle == null) {
+    private static TripBasicRelationResponseDTO toVehicleRelation(Trip trip) {
+        if (!trip.hasAssignedVehicle()) {
             return null;
         }
 
         TripBasicRelationResponseDTO ref = new TripBasicRelationResponseDTO();
-        if (vehicle.getId() != null) {
-            ref.setId(vehicle.getId().toString());
+        var id = trip.getVehicle() != null ? trip.getVehicle().getId() : trip.getSupplierVehicle().getId();
+        if (id != null) {
+            ref.setId(id.toString());
         }
-        ref.setName(vehicle.getVehicleNumber());
+        ref.setName(trip.assignedVehicleNumber());
         return ref;
     }
 

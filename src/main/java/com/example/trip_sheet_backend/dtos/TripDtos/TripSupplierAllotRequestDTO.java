@@ -18,6 +18,5 @@ public class TripSupplierAllotRequestDTO {
     @NotNull(message = "driverId is required")
     private UUID driverId;
 
-    @NotNull(message = "dispatchId is required")
     private UUID dispatchId;
 }

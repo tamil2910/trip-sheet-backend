@@ -825,8 +825,8 @@ public Trip allotTripToSupplier(Tenant tokenTenant, UUID tokenTenantId, UUID tri
     throw new RuntimeException("Vendor tenant context is required");
   }
   if (payload == null || payload.getSupplierId() == null || payload.getVehicleId() == null
-      || payload.getDriverId() == null || payload.getDispatchId() == null) {
-    throw new RuntimeException("supplierId, vehicleId, driverId, and dispatchId are required");
+      || payload.getDriverId() == null) {
+    throw new RuntimeException("supplierId, vehicleId, and driverId are required");
   }
 
   Trip trip = findTripForTenant(tokenTenantId, tripId);
@@ -845,7 +845,7 @@ public Trip allotTripToSupplier(Tenant tokenTenant, UUID tokenTenantId, UUID tri
           || link.getContractStatus() == VendorPartner.ContractStatus.ACTIVE)
       .orElseThrow(() -> new RuntimeException("Selected vendor is not an active supplier or partner of this vendor"));
 
-  DispatchCenter dispatchCenter = dispatchCenterRepo
+  DispatchCenter dispatchCenter = payload.getDispatchId() == null ? trip.getDispatchCenter() : dispatchCenterRepo
       .findByIdAndTenant_IdAndIsDeletedFalse(payload.getDispatchId(), tokenTenantId)
       .orElseThrow(() -> new RuntimeException("Dispatch center is not linked to the current vendor"));
 
@@ -865,19 +865,22 @@ public Trip allotTripToSupplier(Tenant tokenTenant, UUID tokenTenantId, UUID tri
       .orElseThrow(() -> new RuntimeException("Vehicle is not registered for the selected supplier"));
   Vehicle vehicle = vehicleRepository.findByVehicleNumberAndTenant_Id(
       supplierVehicle.getVehicleNumber(), supplier.getId());
-  if (vehicle == null) {
-    throw new RuntimeException("Supplier vehicle must also exist as a vehicle under the supplier tenant");
-  }
-  var vehicleMapping = vehicleTenantMappingRepository.findByTenant_IdAndVehicle_Id(supplier.getId(), vehicle.getId())
+  if (vehicle != null) {
+    vehicleTenantMappingRepository.findByTenant_IdAndVehicle_Id(supplier.getId(), vehicle.getId())
       .filter(mapping -> !Boolean.TRUE.equals(mapping.getIsDeleted()))
       .filter(mapping -> !Boolean.FALSE.equals(mapping.getActive()))
       .orElseThrow(() -> new RuntimeException("Vehicle is not linked to the selected supplier"));
+  }
 
   trip.setPreviousVendor(trip.getVendor());
   trip.setAssignedByVendor(tokenTenant);
   trip.setVendor(supplierLink.getPartnerVendor());
   trip.setDriver(driver);
-  trip.setVehicle(vehicleMapping.getVehicle());
+  if (vehicle == null) {
+    trip.assignSupplierVehicle(supplierVehicle);
+  } else {
+    trip.setVehicle(vehicle);
+  }
   validateOwnerAssignment(trip);
   trip.setDispatchCenter(dispatchCenter);
   trip.setTripStatus(Trip.TripStatus.ALLOTTED);
@@ -1028,6 +1031,8 @@ public Page<Trip> searchResourcesWithGlobalSearch(UUID tenantId, Map<String, Obj
         try {
           Join<Object, Object> vehicleJoin = root.join("vehicle", JoinType.LEFT);
           combinedSearchPredicates.add(cb.like(cb.lower(vehicleJoin.get("vehicleNumber").as(String.class)), searchLower));
+          var supplierJoin = root.join("supplierVehicle", JoinType.LEFT);
+          combinedSearchPredicates.add(cb.like(cb.lower(supplierJoin.get("vehicleNumber").as(String.class)), searchLower));
         } catch (Exception ignored) {}
         try {
           Join<Object, Object> bookerJoin = root.join("booker", JoinType.LEFT);
@@ -1941,6 +1946,7 @@ private void syncTripFromTemplate(Trip target, Trip template, long occurrenceEpo
   target.setNotes(template.getNotes());
   target.setDriver(template.getDriver());
   target.setVehicle(template.getVehicle());
+  if (template.getSupplierVehicle() != null) target.assignSupplierVehicle(template.getSupplierVehicle());
   target.setDispatchCenter(template.getDispatchCenter());
   target.setDutyType(template.getDutyType());
   target.setVehicleType(template.getVehicleType());
@@ -2046,6 +2052,7 @@ private Trip cloneTripTemplate(Trip source) {
   clone.setNotes(source.getNotes());
   clone.setDriver(source.getDriver());
   clone.setVehicle(source.getVehicle());
+  if (source.getSupplierVehicle() != null) clone.assignSupplierVehicle(source.getSupplierVehicle());
   clone.setDispatchCenter(source.getDispatchCenter());
   clone.setDutyType(source.getDutyType());
   clone.setVehicleType(source.getVehicleType());

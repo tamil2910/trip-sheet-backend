@@ -145,7 +145,7 @@ public class TripAttentionService {
         }
 
         EnumSet<TripAttention.Reason> resolved = EnumSet.noneOf(TripAttention.Reason.class);
-        if (trip.getDriver() != null && trip.getVehicle() != null) {
+        if (trip.getDriver() != null && trip.hasAssignedVehicle()) {
             resolved.add(TripAttention.Reason.DRIVER_OR_VEHICLE_NOT_ALLOCATED);
         }
         if (isDispatched(status)) {
@@ -171,7 +171,7 @@ public class TripAttentionService {
 
         long secondsUntilPickup = pickupAt - nowSeconds;
         if (secondsUntilPickup <= FIVE_HOURS_SECONDS
-                && (trip.getDriver() == null || trip.getVehicle() == null)) {
+                && (trip.getDriver() == null || !trip.hasAssignedVehicle())) {
             reasons.add(TripAttention.Reason.DRIVER_OR_VEHICLE_NOT_ALLOCATED);
         }
 
