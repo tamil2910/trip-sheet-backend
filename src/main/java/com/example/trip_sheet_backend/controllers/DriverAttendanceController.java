@@ -60,7 +60,9 @@ public class DriverAttendanceController {
     public ResponseEntity<ApiResponse<DutyStatus>> dutyStatus(HttpServletRequest request) {
         UserAccount user = (UserAccount) request.getAttribute("user");
         DriverAttendanceResponseDto attendance = attendanceService.status(user);
-        return ResponseEntity.ok(new ApiResponse<>(true, "Duty login status retrieved", new DutyStatus(attendance != null, attendance)));
+        boolean onDuty = attendance != null && attendance.getClockInAt() != null
+                && attendance.getClockOutAt() == null;
+        return ResponseEntity.ok(new ApiResponse<>(true, "Duty login status retrieved", new DutyStatus(onDuty, attendance)));
     }
 
     @GetMapping("/drivers")

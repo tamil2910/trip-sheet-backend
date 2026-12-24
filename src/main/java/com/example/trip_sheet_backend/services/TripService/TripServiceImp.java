@@ -841,8 +841,13 @@ public Trip allotTripToSupplier(Tenant tokenTenant, UUID tokenTenantId, UUID tri
   VendorPartner supplierLink = vendorPartnerRepository.findByPrimaryVendorAndPartnerVendor(tokenTenant, supplier)
       .filter(link -> !Boolean.TRUE.equals(link.getIsDeleted()))
       .filter(link -> !Boolean.FALSE.equals(link.getIsActive()))
-      .filter(link -> Boolean.TRUE.equals(link.getIsAssociateSupplier()))
-      .orElseThrow(() -> new RuntimeException("Selected vendor is not an active supplier of this vendor"));
+      .filter(link -> Boolean.TRUE.equals(link.getIsAssociateSupplier())
+          || link.getContractStatus() == VendorPartner.ContractStatus.ACTIVE)
+      .orElseThrow(() -> new RuntimeException("Selected vendor is not an active supplier or partner of this vendor"));
+
+  DispatchCenter dispatchCenter = dispatchCenterRepo
+      .findByIdAndTenant_IdAndIsDeletedFalse(payload.getDispatchId(), tokenTenantId)
+      .orElseThrow(() -> new RuntimeException("Dispatch center is not linked to the current vendor"));
 
   Driver driver = driverRepository.findById(payload.getDriverId())
       .orElseThrow(() -> new RuntimeException("Driver not found"));
@@ -867,11 +872,6 @@ public Trip allotTripToSupplier(Tenant tokenTenant, UUID tokenTenantId, UUID tri
       .filter(mapping -> !Boolean.TRUE.equals(mapping.getIsDeleted()))
       .filter(mapping -> !Boolean.FALSE.equals(mapping.getActive()))
       .orElseThrow(() -> new RuntimeException("Vehicle is not linked to the selected supplier"));
-
-  DispatchCenter dispatchCenter = dispatchCenterRepo.findById(payload.getDispatchId())
-      .filter(center -> center.getTenant() != null && supplier.getId().equals(center.getTenant().getId()))
-      .filter(center -> !Boolean.TRUE.equals(center.getIsDeleted()))
-      .orElseThrow(() -> new RuntimeException("Dispatch center is not linked to the selected supplier"));
 
   trip.setPreviousVendor(trip.getVendor());
   trip.setAssignedByVendor(tokenTenant);
